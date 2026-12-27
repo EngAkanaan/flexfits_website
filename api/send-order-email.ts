@@ -253,11 +253,9 @@ export default async function handler(req: any, res: any): Promise<void> {
     !SUPABASE_SECRET_KEY && 'SUPABASE_SECRET_KEY',
   ].filter(Boolean);
   if (missingConfiguration.length > 0) {
-    sendJson(res, 503, {
-      ok: false,
-      error: 'Email service unavailable.',
-      missing: missingConfiguration,
-    });
+    // Log which settings are missing on the server only; never tell the browser.
+    console.error('[send-order-email] Missing configuration.', { missing: missingConfiguration });
+    sendJson(res, 503, { ok: false, error: 'Email service unavailable.' });
     return;
   }
 

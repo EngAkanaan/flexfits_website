@@ -10,6 +10,8 @@ import { supabase } from './services/supabase';
 import AnnouncementBar from './components/AnnouncementBar';
 import HeroBannerSlider from './components/HeroBannerSlider';
 import HomepageSections from './components/HomepageSections';
+import TurnstileWidget, { isTurnstileEnabled } from './components/TurnstileWidget';
+import { AdminMfaChallenge, AdminMfaSettings, adminNeedsMfaChallenge } from './components/AdminMfa';
 import EditThemePanel from './components/EditThemePanel';
 import TagsManagerPanel from './components/TagsManagerPanel';
 
@@ -2450,6 +2452,19 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
   const [loginError, setLoginError] = useState('');
   const [isSendingResetEmail, setIsSendingResetEmail] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
+  const [needsMfaChallenge, setNeedsMfaChallenge] = useState(false);
+
+  useEffect(() => {
+    if (isAdmin || !supabase) return;
+    let cancelled = false;
+    // A signed-in admin who has MFA on but has not entered the code yet gets the code screen.
+    adminNeedsMfaChallenge()
+      .then((needed) => { if (!cancelled) setNeedsMfaChallenge(needed); })
+      .catch(() => { /* stay on the login form */ });
+    return () => { cancelled = true; };
+  }, [isAdmin]);
   const [activeTab, setActiveTab] = useState<AdminTab>('inventory');
   const [editMode, setEditMode] = useState<Product | null>(null);
   const [imageItems, setImageItems] = useState<ImageItem[]>([]);
@@ -3047,9 +3062,25 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
           return;
         }
 
-        const { error } = await supabase.auth.signInWithPassword({ email: user.trim(), password: pass });
+        if (isTurnstileEnabled && !captchaToken) {
+          setLoginError('Please complete the security check first.');
+          return;
+        }
+
+        const { error } = await supabase.auth.signInWithPassword({
+          email: user.trim(),
+          password: pass,
+          options: captchaToken ? { captchaToken } : undefined,
+        });
+        // A CAPTCHA token works once, so get a fresh one after every attempt.
+        setCaptchaResetSignal((n) => n + 1);
         if (error) {
           setLoginError('Access denied: incorrect email or password.');
+          return;
+        }
+
+        if (await adminNeedsMfaChallenge()) {
+          setNeedsMfaChallenge(true);
           return;
         }
 
@@ -3078,14 +3109,44 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
         setLoginError('Admin login requires Supabase configuration.');
         return;
       }
+      if (isTurnstileEnabled && !captchaToken) {
+        setLoginError('Please complete the security check first.');
+        return;
+      }
       setIsSendingResetEmail(true);
       try {
-        await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+        await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+          ...(captchaToken ? { captchaToken } : {}),
+        });
+        setCaptchaResetSignal((n) => n + 1);
         setResetEmailSent(true);
       } finally {
         setIsSendingResetEmail(false);
       }
     };
+
+    if (needsMfaChallenge) {
+      return (
+        <AdminMfaChallenge
+          onVerified={async () => {
+            const isCurrentUserAdmin = await getCurrentUserIsAdmin();
+            if (!isCurrentUserAdmin) {
+              if (supabase) await supabase.auth.signOut();
+              setNeedsMfaChallenge(false);
+              setLoginError('Access denied: not authorized for admin access.');
+              return;
+            }
+            setNeedsMfaChallenge(false);
+            setIsAdmin(true);
+          }}
+          onCancel={async () => {
+            if (supabase) await supabase.auth.signOut();
+            setNeedsMfaChallenge(false);
+          }}
+        />
+      );
+    }
 
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4">
@@ -3106,6 +3167,7 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
           <button disabled={isSendingResetEmail} onClick={() => void handleForgotPassword()} className="w-full mb-6 text-right text-[11px] font-bold uppercase tracking-wide text-gray-500 hover:text-orange-600 transition-all disabled:opacity-50">
             {isSendingResetEmail ? 'Sending reset link...' : 'Forgot password?'}
           </button>
+          <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaResetSignal} />
           <button disabled={isLoggingIn} onClick={() => void handleLogin()} className="w-full bg-black text-white py-4 rounded-xl font-bold hover:bg-orange-600 transition-all uppercase tracking-widest disabled:opacity-50">
             {isLoggingIn ? 'Logging in...' : 'Login'}
           </button>
@@ -4011,6 +4073,9 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
                 </button>
               );
             })}
+          </div>
+          <div className="mt-6">
+            <AdminMfaSettings />
           </div>
           <div className="mt-6 pt-4 border-t border-gray-100">
             <button
