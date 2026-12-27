@@ -1,8 +1,11 @@
 
 export enum Category {
   SHOES = 'Shoes',
+  TOPS = 'Tops',
+  PANTS = 'Pants',
   SOCKS = 'Socks',
-  UNDERWEAR = 'Underwear'
+  UNDERWEAR = 'Underwear',
+  ACCESSORIES = 'Accessories'
 }
 
 export type ProductGender = 'Men' | 'Women' | 'Unisex';

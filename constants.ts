@@ -4,9 +4,16 @@ import { Category, Product } from './types';
 const SHOE_BASE_SIZES = Array.from({ length: 16 }, (_, i) => 35 + i);
 const SHOE_SIZE_VARIANTS = ['', '(1/3)', '(1/2)', '(2/3)'];
 
-const SHOE_SIZE_OPTIONS = SHOE_BASE_SIZES.flatMap((size) =>
-  SHOE_SIZE_VARIANTS.map((variant) => `${size}${variant}`)
-);
+const KIDS_SHOE_SIZES = Array.from({ length: 15 }, (_, i) => `${20 + i}`);
+
+const SHOE_SIZE_OPTIONS = [
+  ...KIDS_SHOE_SIZES,
+  ...SHOE_BASE_SIZES.flatMap((size) =>
+    SHOE_SIZE_VARIANTS.map((variant) => `${size}${variant}`)
+  ),
+];
+
+const CLOTHING_SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL'];
 
 export const LEBANON_LOCATIONS: Record<string, Record<string, string[]>> = {
   "North Lebanon": {
@@ -49,10 +56,13 @@ export const LEBANON_LOCATIONS: Record<string, Record<string, string[]>> = {
   }
 };
 
-export const SIZE_OPTIONS = {
+export const SIZE_OPTIONS: Record<Category, string[]> = {
   [Category.SHOES]: SHOE_SIZE_OPTIONS,
-  [Category.SOCKS]: ['35-40', '36-41', '40-45', '41-46', 'One Size'],
-  [Category.UNDERWEAR]: ['XS', 'S', 'M', 'L', 'XL', 'XXL']
+  [Category.TOPS]: CLOTHING_SIZE_OPTIONS,
+  [Category.PANTS]: CLOTHING_SIZE_OPTIONS,
+  [Category.SOCKS]: ['S', 'M', 'L', 'M/L', '35-40', '36-41', '40-45', '41-46', 'One Size'],
+  [Category.UNDERWEAR]: CLOTHING_SIZE_OPTIONS,
+  [Category.ACCESSORIES]: ['S', 'M', 'L', 'XL', 'XXL', 'One Size']
 };
 
 export const INITIAL_PRODUCTS: Product[] = [];
