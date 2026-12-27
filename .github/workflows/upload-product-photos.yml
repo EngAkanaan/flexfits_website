@@ -1,0 +1,38 @@
+name: Upload product photos to Supabase
+
+# Copies the photos in product-photos/ into Supabase Storage and links them to
+# their products. It needs the repository secret SUPABASE_SERVICE_ROLE_KEY.
+# Until that secret exists, the run stops at the first step and changes nothing.
+on:
+  push:
+    branches: [feature/product-photos]
+    paths: [product-photos/**, scripts/upload_product_photos.py, .github/workflows/upload-product-photos.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the Supabase key is set
+        id: key
+        env:
+          KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "The secret SUPABASE_SERVICE_ROLE_KEY is not set yet, so nothing was uploaded."
+            echo "Add it in Settings > Secrets and variables > Actions, then re-run this job."
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ready == 'yes'
+      - name: Upload photos and link them to products
+        if: steps.key.outputs.ready == 'yes'
+        env:
+          SUPABASE_URL: https://craqgdlbluzlxvczvzrs.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/upload_product_photos.py
