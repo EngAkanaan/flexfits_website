@@ -96,6 +96,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
           where: setWhere,
           hint: () => setTimeout(() => setHint(false), 1200),
           progress: (a: number, b: number) => setPhotos([a, b]),
+          lost: () => { setFailed(true); setStarted(false); },
         },
       }) as StoreScene;
     } catch (err) {
@@ -104,6 +105,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
       return;
     }
     sceneRef.current = scene;
+    if (import.meta.env.VITE_3D_DEBUG) (window as unknown as { __flex3d: unknown }).__flex3d = scene;
     setMenu({ places: scene.places, sizes: scene.sizes });
     scene.setBasket(cartKeysRef.current);
     const ro = new ResizeObserver(() => scene.resize());

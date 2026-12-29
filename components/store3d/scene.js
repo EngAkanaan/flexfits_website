@@ -34,8 +34,11 @@ const money = n => '$' + (Math.round(n * 100) / 100).toLocaleString('en-US');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- renderer ---------- */
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+// Phones have little memory for WebGL, iPhones above all: keep the drawing buffer small there.
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !PHONE, powerPreference: PHONE ? 'low-power' : 'default' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PHONE ? 1.5 : 2));
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); on.lost && on.lost(); });
 renderer.outputEncoding = THREE.sRGBEncoding;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x20242b);
@@ -43,7 +46,7 @@ const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 90);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.78));
 scene.add(new THREE.AmbientLight(0xffffff, 0.22));
 const sun = new THREE.DirectionalLight(0xffffff, 0.32); sun.position.set(3, 8, 5); scene.add(sun);
-const ANISO = renderer.capabilities.getMaxAnisotropy();
+const ANISO = Math.min(PHONE ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
 
 /* ---------- textures ---------- */
 function cnv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
@@ -258,7 +261,33 @@ function buildShell() {
 const items = [];                     // every clickable product placement
 const runs = {};                      // part -> ordered items
 const sizeGroups = [];                // shoe size groups in wall order
-const photoLoader = new THREE.TextureLoader(); photoLoader.setCrossOrigin('anonymous');
+// Shop photos: fetched a few at a time, nearest the door first, and shrunk to a small
+// texture before they reach the GPU. A full-size photo per shoe is what used to crash iPhones.
+const PHOTO_MAX = PHONE ? 160 : 320;
+const photoCache = new Map();         // url -> Promise<{ t, a }>
+const photoQueue = []; let photoBusy = 0;
+function pumpPhotos() {
+  while (photoBusy < 3 && photoQueue.length && !disposed) {
+    const job = photoQueue.shift(); photoBusy++;
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async';
+    const done = (res) => { photoBusy--; img.onload = img.onerror = null; img.src = ''; job.resolve(res); pumpPhotos(); };
+    img.onload = () => {
+      if (disposed) return done(null);
+      const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, k = Math.min(1, PHOTO_MAX / Math.max(iw, ih));
+      const w = Math.max(2, Math.round(iw * k)), h = Math.max(2, Math.round(ih * k));
+      const [c, g] = cnv(w, h); g.drawImage(img, 0, 0, w, h);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = ANISO;
+      done({ t, a: iw / ih, c });
+    };
+    img.onerror = () => done(null);
+    img.src = job.url;
+  }
+}
+function loadPhoto(url, z) {
+  if (!photoCache.has(url)) photoCache.set(url, new Promise(resolve => { photoQueue.push({ url, z, resolve }); }));
+  return photoCache.get(url);
+}
+function startPhotos() { photoQueue.sort((a, b) => b.z - a.z); pumpPhotos(); }
 let loading = 0, loaded = 0;
 const bracketM = [];                  // matrices for the instanced shelf brackets
 
@@ -270,25 +299,26 @@ function addItem(d, mesh, pos, normal, seq, opts) {
 }
 function shoeMesh(d) {
   const w = SHOE_W;
-  let ar, mat;
   // start with a drawn side view, then swap in the shop photo once it arrives
-  ar = 2.0; const [c] = cnv(256, 128); drawShoe(c, d); const t = tex(c); drawn.push([c, d, t]);
-  mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
-  const h = w / ar;
+  const [c] = cnv(PHONE ? 160 : 256, PHONE ? 80 : 128); drawShoe(c, d); const t = tex(c); const entry = [c, d, t]; drawn.push(entry);
+  const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
+  const h = w / 2;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   m.userData.h = h;
   if (d.img) {
     loading++;
-    photoLoader.load(d.img, pt => {
-      loaded++; if (disposed) return;
-      pt.encoding = THREE.sRGBEncoding; pt.anisotropy = ANISO;
-      const iw = pt.image.width || 2, ih = pt.image.height || 1, a = Math.max(1.2, Math.min(2.6, iw / ih));
+    // the queue is sorted once everything is placed; the position is set by then
+    Promise.resolve().then(() => loadPhoto(d.img, m.position.z)).then(r => {
+      loaded++; on.progress && on.progress(loaded, loading);
+      if (!r || disposed) return;
+      const a = Math.max(1.2, Math.min(2.6, r.a));
       m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(w, w / a);
       m.position.y += (w / a - m.userData.h) / 2; m.userData.h = w / a;
       if (m.userData.item) m.userData.item.pos.y = m.position.y;
-      mat.map = pt; mat.needsUpdate = true; t.dispose();   // keeps alphaTest, so cut-out photos stay see-through
-      on.progress && on.progress(loaded, loading);
-    }, undefined, () => { loaded++; on.progress && on.progress(loaded, loading); });
+      mat.map = r.t; mat.needsUpdate = true;      // keeps alphaTest, so cut-out photos stay see-through
+      t.dispose(); c.width = c.height = 0;          // free the drawn placeholder
+      const i = drawn.indexOf(entry); if (i >= 0) drawn.splice(i, 1);
+    });
   }
   return m;
 }
@@ -743,6 +773,7 @@ buildShoes(stock); buildClothes(stock); buildPacks(stock); buildWindows(stock); 
   bracketM.forEach((m, i) => br.setMatrixAt(i, m)); br.instanceMatrix.needsUpdate = true; scene.add(br);
 }
 buildPlaces();
+Promise.resolve().then(() => Promise.resolve()).then(startPhotos);
 
 /* ---------- loop ---------- */
 function resize() {
@@ -787,7 +818,7 @@ function frame() {
 raf = requestAnimationFrame(frame);
 
 return {
-  _debug: { runs, items },
+  _debug: { runs, items, info: () => renderer.info, texSizes: () => { const m = {}; const seen = new Set(); const f = o => { const t = o.material && o.material.map; if (t && !seen.has(t) && t.image) { seen.add(t); const k = t.image.width + 'x' + t.image.height; m[k] = (m[k] || 0) + 1; } }; scene.traverse(f); hud.traverse(f); return m; }, texBytes: () => { let b = 0; const seen = new Set(); const add = t => { if (!t || seen.has(t) || !t.image) return; seen.add(t); const w = t.image.width || 0, h = t.image.height || 0; b += w * h * 4 * (t.generateMipmaps ? 1.33 : 1); }; scene.traverse(o => { if (o.material) add(o.material.map); }); hud.traverse(o => { if (o.material) add(o.material.map); }); return b; } },
   places: places.map(p => ({ key: p.key, title: p.t, sub: p.s })),
   sizes: sizeGroups.map(g => ({ label: g.k, count: g.n })),
   enter() { const to = new THREE.Vector3(0, 1.6, 5.0), look = new THREE.Vector3(0, 1.45, -2); tweenTo(to, look, 2.4, () => settle(to, look)); },
