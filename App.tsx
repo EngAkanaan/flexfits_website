@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, Suspense, lazy } from 'react';
 import { ShoppingBag, User, Search, Filter, Trash2, Plus, LogOut, ChevronRight, ArrowLeft, CheckCircle, Package, BarChart3, Menu, X, Star, ExternalLink, Edit2, Upload, Download, Phone, MapPin, Truck, Check, Mail, List, Layers, Info, Palette, MessageCircle, Tag as TagIcon } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Category, Product, ProductGender, ProductSizeStock, Order, CartItem, DeliverySettings, FinancialMetric, FinancialTotals, View, Tag } from './types';
@@ -14,6 +14,8 @@ import TurnstileWidget, { isTurnstileEnabled } from './components/TurnstileWidge
 import { AdminMfaChallenge, AdminMfaSettings, adminNeedsMfaChallenge } from './components/AdminMfa';
 import EditThemePanel from './components/EditThemePanel';
 import TagsManagerPanel from './components/TagsManagerPanel';
+// The 3D store loads on its own, only when someone opens /3d, so the normal shop stays as fast as before.
+const Store3DPage = lazy(() => import('./components/Store3DPage'));
 
 const BRAND_LOGO_SRC = '/flex-logo.JPG';
 const GENDER_OPTIONS: ProductGender[] = ['Men', 'Women', 'Unisex'];
@@ -135,6 +137,7 @@ function routeFromPathname(pathname: string): { view: View; productId: string | 
   if (lower === '/shop') return { view: 'shop', productId: null };
   if (lower === '/cart' || lower === '/bag') return { view: 'cart', productId: null };
   if (lower === '/checkout') return { view: 'checkout', productId: null };
+  if (lower === '/3d') return { view: '3d', productId: null };
   return { view: 'home', productId: null };
 }
 
@@ -146,6 +149,7 @@ function pathnameFromRoute(view: View, productId: string | null): string {
   if (view === 'shop') return '/shop';
   if (view === 'cart') return '/bag';
   if (view === 'checkout') return '/checkout';
+  if (view === '3d') return '/3d';
   return '/';
 }
 
@@ -2332,6 +2336,20 @@ const App: React.FC = () => {
           formatRemaining={formatRemaining}
           deliverySettings={deliverySettings}
         />}
+        {view === '3d' && (
+          <Suspense fallback={<div className="fixed inset-0 z-[70] bg-[#20242b] grid place-items-center text-white font-bold">Loading the 3D store…</div>}>
+            <Store3DPage
+              products={products.filter((p) => isProductVisibleToCustomer(p) && isProductPurchasableForCustomer(p))}
+              isLoading={isLoading}
+              cart={cart}
+              availableSizes={(p) => (Array.isArray(p.sizes) && p.sizes.length ? p.sizes : (p.sizeStock || []).map((e) => e.size)).filter((s) => getSizeStock(p, s) > 0)}
+              addToCart={addToCart}
+              onOpenBag={() => setView('cart')}
+              onOpenProduct={openProductPage}
+              onExit={() => { setView('shop'); window.scrollTo(0, 0); }}
+            />
+          </Suspense>
+        )}
         {view === 'checkout' && <CheckoutView
           cart={cart}
           setCart={setCart}

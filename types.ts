@@ -110,7 +110,7 @@ export interface FinancialTotals {
   calculatedAt: string;
 }
 
-export type View = 'home' | 'shop' | 'product' | 'admin' | 'cart' | 'checkout';
+export type View = 'home' | 'shop' | 'product' | 'admin' | 'cart' | 'checkout' | '3d';
 
 export interface Announcement {
   id: string;

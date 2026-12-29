@@ -1,0 +1,697 @@
+/* FLEX 3D store scene. Framework-free: the page passes in three.js, a canvas, the store's products and callbacks.
+   Layout (Boss, Dec 29): one long 12 m room; shoes first along both walls, then clothes, accessories, socks;
+   counter at the back; shoes start on the right wall by the door with size 36 and run right to left up to 48. */
+export function createStore3D(opts) {
+const { THREE, canvas, products, logoUrl } = opts;
+const on = opts.on || {};
+const OR = 0xF14625;
+
+/* ---------- layout (metres; x to the right, -z into the store) ---------- */
+// One long room like the real store: 12 m deep, 6 m wide, door at the front.
+// Parts from the door to the back: shoes, clothes, accessories, socks, then the counter.
+const H = 3.4;                       // ceiling height
+const ROOM = { x0: -3, x1: 3, zf: 6, zb: -6 };
+const XL = ROOM.x0 + 0.1, XR = ROOM.x1 - 0.1;   // inner faces of the side walls
+const PARTS = {
+  shoes:   { z0: 5.6,  z1: -0.5 },
+  clothes: { z0: -0.75, z1: -3.3 },
+  acc:     { z0: -3.5, z1: -4.45 },
+  socks:   { z0: -4.6, z1: -5.85 }
+};
+const ROW_Y = [0.3, 0.65, 1.0, 1.35, 1.7, 2.05, 2.4];   // shelf heights on the shoe walls
+const FILL = [3, 2, 4, 1, 5, 0, 6];                     // eye level first
+const COL_W = 0.36, GROUP_GAP = 0.1, SHOE_W = 0.31;
+
+const COLORS = {
+  'black': '#1d1d1f', 'white': '#f1f1ee', 'navy blue': '#202b4e', 'grey': '#8b8e93', 'blue': '#2f5fb3',
+  'beige': '#d8c6a6', 'baby blue': '#9ccbe8', 'red': '#c8302b', 'pink': '#ef90b1', 'brown': '#6b4a33',
+  'green': '#2f8a4a', 'army green': '#5b6436', 'orange': '#ef7a2a', 'dark grey': '#4a4c51', 'purple': '#6b4aa0',
+  'yellow': '#f0c732', 'burgundy': '#6e1f2c', 'turquoise': '#2fb5b0', 'olive green': '#6b6b2f', 'light grey': '#c9cbce'
+};
+const col = (d, i) => COLORS[(d.col && d.col[i] || '').toLowerCase()] || null;
+const sizeNum = s => { const m = String(s).match(/\d+(\.\d+)?/); return m ? parseFloat(m[0]) : 999; };
+const money = n => '$' + (Math.round(n * 100) / 100).toLocaleString('en-US');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- renderer ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x20242b);
+const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 90);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.78));
+scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+const sun = new THREE.DirectionalLight(0xffffff, 0.32); sun.position.set(3, 8, 5); scene.add(sun);
+const ANISO = renderer.capabilities.getMaxAnisotropy();
+
+/* ---------- textures ---------- */
+function cnv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function tex(c, rep) {
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = ANISO;
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+  return t;
+}
+function terrazzo() {
+  const [c, g] = cnv(512, 512);
+  g.fillStyle = '#ebe8e2'; g.fillRect(0, 0, 512, 512);
+  const chips = ['#262626', '#3b3b3a', '#6b5a4a', '#8d8172', '#b3a998', '#cfc6b6', '#5a4a3c'];
+  for (let i = 0; i < 2600; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512, r = 0.8 + Math.random() ** 2 * 4.2;
+    g.fillStyle = chips[(Math.random() * chips.length) | 0];
+    g.beginPath();
+    const n = 5 + (Math.random() * 3 | 0), a0 = Math.random() * 6.3;
+    for (let k = 0; k < n; k++) { const a = a0 + k / n * 6.283, rr = r * (0.6 + Math.random() * 0.6); g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    g.fill();
+  }
+  return tex(c, [16, 30]);
+}
+function gridTex() {
+  const [c, g] = cnv(128, 128);
+  g.strokeStyle = '#111'; g.lineWidth = 3;
+  for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; return t;
+}
+function glowTex() {
+  const [c, g] = cnv(128, 128);
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+const plates = [];
+function drawPlate(c, lines, bg, radius) {
+  const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  if (bg) { g.fillStyle = bg; rr(g, 0, 0, c.width, c.height, radius || 0); g.fill(); }
+  for (const L of lines) {
+    g.font = L.f + ', sans-serif'; g.fillStyle = L.c || '#141414'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(L.t, c.width / 2, L.y, c.width - 16);
+  }
+}
+function textTex(lines, w, h, bg, radius) { const [c] = cnv(w, h); drawPlate(c, lines, bg, radius); const t = tex(c); plates.push([c, lines, bg, radius, t]); return t; }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+Promise.race([
+  Promise.all(['800 italic 64px Inter', '800 64px Inter', '700 40px Inter', '600 30px Inter'].map(f => document.fonts.load(f))),
+  new Promise(r => setTimeout(r, 4000))
+]).then(() => { plates.forEach(([c, l, bg, r, t]) => { drawPlate(c, l, bg, r); t.needsUpdate = true; }); redrawShoes(); }).catch(() => {});
+
+/* side view of a shoe, toe to the right, for pairs without a cut-out photo */
+const drawn = [];
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  const f = v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function drawShoe(c, d) {
+  const g = c.getContext('2d'), W = c.width, Hh = c.height; g.clearRect(0, 0, W, Hh);
+  g.save(); g.scale(W / 256, Hh / 128);
+  const t = (d.t || '').toLowerCase();
+  const up = col(d, 0) || '#8b8e93';
+  const dark = ['#1d1d1f', '#202b4e', '#4a4c51', '#6e1f2c', '#5b6436', '#6b4a33'].includes(up);
+  const soleC = col(d, 1) || (t.includes('boot') || t.includes('hiking') || t.includes('safety') ? '#2b2b2b' : (up === '#f1f1ee' ? '#e2dfd8' : '#f4f3ef'));
+  const boot = /boot|hiking|safety/.test(t), slip = /slipper|sandal|clog/.test(t), run = /running/.test(t);
+  const soleTop = slip ? 98 : run ? 84 : 90, soleBot = 112;
+  // upper
+  g.beginPath();
+  if (boot) {
+    g.moveTo(22, soleTop); g.lineTo(20, 22); g.quadraticCurveTo(22, 10, 40, 10); g.lineTo(96, 12);
+    g.quadraticCurveTo(104, 34, 120, 46); g.quadraticCurveTo(196, 58, 230, 72); g.quadraticCurveTo(246, 80, 244, soleTop);
+  } else if (slip) {
+    g.moveTo(24, soleTop); g.quadraticCurveTo(26, 84, 70, 78); g.quadraticCurveTo(140, 60, 206, 66); g.quadraticCurveTo(244, 74, 244, soleTop);
+  } else {
+    g.moveTo(20, soleTop); g.lineTo(16, 56); g.quadraticCurveTo(18, 38, 40, 36); g.lineTo(80, 44);
+    g.quadraticCurveTo(100, 46, 118, 36); g.lineTo(150, 46); g.quadraticCurveTo(204, 58, 232, 72); g.quadraticCurveTo(247, 80, 244, soleTop);
+  }
+  g.closePath();
+  const gr = g.createLinearGradient(0, 10, 0, soleTop);
+  gr.addColorStop(0, shade(up, 0.18)); gr.addColorStop(0.6, up); gr.addColorStop(1, shade(up, -0.18));
+  g.fillStyle = gr; g.fill();
+  g.lineWidth = 2; g.strokeStyle = shade(up, -0.35); g.stroke();
+  // laces and stitching
+  if (!slip) {
+    g.strokeStyle = dark ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.35)'; g.lineWidth = 3;
+    const pts = boot ? [[104, 24], [112, 34], [122, 44], [134, 50]] : [[124, 40], [136, 44], [148, 48], [160, 51]];
+    for (const [x, y] of pts) { g.beginPath(); g.moveTo(x - 7, y - 3); g.lineTo(x + 7, y + 3); g.stroke(); }
+    g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(40, soleTop - 10); g.quadraticCurveTo(140, soleTop - 22, 236, soleTop - 8); g.stroke(); g.setLineDash([]);
+  }
+  // sole
+  g.fillStyle = soleC; rr(g, 12, soleTop, 236, soleBot - soleTop, 9); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(16, soleBot - 5, 228, 4);
+  // brand on the side
+  g.font = '800 italic 20px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = dark ? 'rgba(255,255,255,.85)' : 'rgba(20,20,20,.72)';
+  g.fillText((d.b || '').toUpperCase(), boot ? 150 : 120, boot ? 68 : (slip ? 84 : 66), 120);
+  g.restore();
+}
+function redrawShoes() { for (const [c, d, t] of drawn) { drawShoe(c, d); t.needsUpdate = true; } }
+
+/* a pack card for socks, underwear and accessories */
+function drawPack(c, d) {
+  const g = c.getContext('2d'), W = c.width, Hh = c.height; g.clearRect(0, 0, W, Hh);
+  const c1 = col(d, 0) || '#8b8e93';
+  g.fillStyle = '#fafaf8'; rr(g, 0, 0, W, Hh, 12); g.fill();
+  g.fillStyle = '#141414'; g.beginPath(); g.arc(W / 2, 14, 6, 0, 7); g.fill();           // hang hole
+  g.fillStyle = '#fafaf8'; g.beginPath(); g.arc(W / 2, 14, 3, 0, 7); g.fill();
+  g.fillStyle = c1; rr(g, 12, 44, W - 24, Hh - 100, 8); g.fill();
+  g.font = '800 italic 22px Inter, sans-serif'; g.fillStyle = '#141414'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText((d.b || '').toUpperCase(), W / 2, 32, W - 16);
+  const light = ['#f1f1ee', '#d8c6a6', '#9ccbe8', '#c9cbce', '#f0c732', '#ef90b1'].includes(c1);
+  g.font = '700 17px Inter, sans-serif'; g.fillStyle = light ? '#141414' : '#fff';
+  g.fillText(d.t, W / 2, 44 + (Hh - 100) / 2, W - 30);
+  g.font = '700 16px Inter, sans-serif'; g.fillStyle = '#141414';
+  g.fillText(d.s.length > 1 ? d.s.length + ' sizes' : String(d.s[0]), W / 2, Hh - 38, W - 16);
+  g.fillStyle = '#F14625'; g.font = '800 18px Inter, sans-serif'; g.fillText(money(d.p), W / 2, Hh - 16);
+}
+
+/* ---------- materials and helpers ---------- */
+const GRID = gridTex(), GLOW = glowTex();
+const mFloor = new THREE.MeshLambertMaterial({ map: terrazzo() });
+const mWall = new THREE.MeshLambertMaterial({ color: 0xf2f1ed });
+const mCeil = new THREE.MeshLambertMaterial({ color: 0xf7f6f3 });
+const mBlack = new THREE.MeshLambertMaterial({ color: 0x18181a });
+const mWhite = new THREE.MeshLambertMaterial({ color: 0xfafaf8 });
+const mTaupe = new THREE.MeshLambertMaterial({ color: 0x8e8574 });
+const mWood = new THREE.MeshLambertMaterial({ color: 0x6a4a30 });
+const mKraft = new THREE.MeshLambertMaterial({ color: 0xb08a5c });
+const mOr = new THREE.MeshLambertMaterial({ color: OR });
+const mGlass = new THREE.MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+const mMirror = new THREE.MeshBasicMaterial({ color: 0xd9dde0 });
+const clickable = [];
+const solids = [];                  // collision boxes {x0,x1,z0,z1}
+
+function box(w, h, d, m, x, y, z, solid) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); scene.add(o);
+  if (solid) solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+  return o;
+}
+function plane(w, h, m, x, y, z, ry) { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.y = ry || 0; scene.add(o); return o; }
+function sign(text, w, h, x, y, z, ry, sub) {
+  const lines = [{ t: text, f: '800 italic 120px Inter', y: sub ? 100 : 128, c: '#141414' }];
+  if (sub) lines.push({ t: sub, f: '600 46px Inter', y: 196, c: '#5d5d5b' });
+  const m = new THREE.MeshBasicMaterial({ map: textTex(lines, 1024, 256), transparent: true });
+  const p = plane(w, h, m, x, y, z, ry);
+  return p;
+}
+function glow(color, size, x, y, z, ry, op) {
+  const add = color !== OR;
+  const m = new THREE.MeshBasicMaterial({ map: GLOW, color, transparent: true, opacity: add ? op : op * 0.75, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false });
+  return plane(size, size, m, x, y, z, ry);
+}
+// a wall along z at x, or along x at z, from a to b, between heights y0 and y1
+const T = 0.2;
+function wallX(x, a, b, y0 = 0, y1 = H, solid = true) { return box(T, y1 - y0, Math.abs(b - a), mWall, x, (y0 + y1) / 2, (a + b) / 2, solid && y0 < 1); }
+function wallZ(z, a, b, y0 = 0, y1 = H, solid = true) { return box(Math.abs(b - a), y1 - y0, T, mWall, (a + b) / 2, (y0 + y1) / 2, z, solid && y0 < 1); }
+
+/* ---------- building ---------- */
+function buildShell() {
+  const L = ROOM.zf - ROOM.zb, W = ROOM.x1 - ROOM.x0;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, L), mFloor);
+  floor.rotation.x = -Math.PI / 2; floor.userData.floor = true; scene.add(floor); clickable.push(floor);
+  mFloor.map.repeat.set(W / 1.1, L / 1.1);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, L), mCeil); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; scene.add(ceil);
+  // street outside
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(40, 14), new THREE.MeshLambertMaterial({ color: 0x3a3c40 }));
+  street.rotation.x = -Math.PI / 2; street.position.set(0, -0.01, ROOM.zf + 7); street.userData.floor = true; scene.add(street); clickable.push(street);
+  const walk = new THREE.Mesh(new THREE.PlaneGeometry(40, 2.6), new THREE.MeshLambertMaterial({ color: 0x77777a }));
+  walk.rotation.x = -Math.PI / 2; walk.position.set(0, 0.004, ROOM.zf + 1.3); scene.add(walk);
+  // side walls and back wall
+  wallX(ROOM.x0, ROOM.zb, ROOM.zf); wallX(ROOM.x1, ROOM.zb, ROOM.zf); wallZ(ROOM.zb, ROOM.x0 - 0.1, ROOM.x1 + 0.1);
+  // the neighbours' walls either side of the shop front, so the facade reads as a street
+  box(8, H + 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0xcfcac0 }), -7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
+  box(8, H + 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0xcfcac0 }), 7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
+  // front wall: a window each side of the door
+  const FZ = ROOM.zf;
+  wallZ(FZ, -3.1, -2.6); wallZ(FZ, 2.6, 3.1);
+  for (const [a, b] of [[-2.6, -1.0], [1.0, 2.6]]) {
+    wallZ(FZ, a, b, 0, 0.5); wallZ(FZ, a, b, 2.5, H, false);
+    solids.push({ x0: a, x1: b, z0: FZ - 0.1, z1: FZ + 0.1 });
+    plane(b - a, 2.0, mGlass, (a + b) / 2, 1.5, FZ, 0);
+    box(0.08, 2.0, 0.1, mBlack, b === -1.0 ? -1.0 : 1.0, 1.5, FZ);
+  }
+  wallZ(FZ, -1.0, 1.0, 2.6, H, false);
+  box(6.4, 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0x2a2b2e }), 0, H + 0.8, FZ + 0.05);
+  // lit sign over the door (no phone number or handle)
+  box(4.4, 1.3, 0.22, new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, H + 0.8, FZ + 0.25);
+  const logoT = new THREE.TextureLoader().load(logoUrl); logoT.encoding = THREE.sRGBEncoding;
+  const mLogo = new THREE.MeshBasicMaterial({ map: logoT, transparent: true, alphaTest: 0.02 });
+  plane(2.45, 1.18, mLogo, 0, H + 0.8, FZ + 0.365, 0);
+  glow(0xffffff, 5, 0, H + 0.8, FZ + 0.37, 0, 0.25);
+  // black folding outer doors folded open, glass inner doors swung in
+  box(0.06, 2.6, 0.6, mBlack, -1.03, 1.3, FZ + 0.4); box(0.06, 2.6, 0.6, mBlack, 1.03, 1.3, FZ + 0.4);
+  for (const s of [-1, 1]) {
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.5), mGlass);
+    g.position.set(s * 0.95, 1.27, FZ - 0.48); g.rotation.y = s * Math.PI / 2.3; scene.add(g);
+  }
+  const mat = plane(1.8, 0.75, new THREE.MeshLambertMaterial({ map: textTex([{ t: 'WELCOME TO FLEX', f: '800 italic 70px Inter', y: 128, c: '#ececea' }], 768, 256, '#262626') }), 0, 0.006, FZ - 0.6, 0);
+  mat.rotation.x = -Math.PI / 2;
+  // big logo on the back wall with orange glows, above the counter
+  const lt = new THREE.TextureLoader().load(logoUrl); lt.encoding = THREE.sRGBEncoding;
+  plane(2.3, 1.1, new THREE.MeshBasicMaterial({ map: lt, transparent: true, alphaTest: 0.02 }), 0, 2.35, ROOM.zb + 0.11, 0);
+  glow(OR, 2.4, -1.8, 2.3, ROOM.zb + 0.115, 0, 0.5); glow(OR, 2.4, 1.8, 2.3, ROOM.zb + 0.115, 0, 0.5);
+  // ceiling spot tracks like the real store
+  for (const tz of [4, 1, -2, -5]) {
+    box(1.4, 0.05, 0.06, mBlack, 0, H - 0.03, tz);
+    for (const o of [-0.5, 0, 0.5]) box(0.09, 0.16, 0.09, mBlack, o, H - 0.13, tz);
+  }
+}
+
+/* ---------- items ---------- */
+const items = [];                     // every clickable product placement
+const runs = {};                      // part -> ordered items
+const sizeGroups = [];                // shoe size groups in wall order
+const photoLoader = new THREE.TextureLoader(); photoLoader.setCrossOrigin('anonymous');
+let loading = 0, loaded = 0;
+const bracketM = [];                  // matrices for the instanced shelf brackets
+
+function addItem(d, mesh, pos, normal, seq, opts) {
+  const it = { d, mesh, pos: pos.clone(), n: normal.clone(), seq, idx: seq.length, area: opts.area };
+  seq.push(it); items.push(it);
+  if (mesh) { mesh.userData.item = it; clickable.push(mesh); }
+  return it;
+}
+function shoeMesh(d) {
+  const w = SHOE_W;
+  let ar, mat;
+  // start with a drawn side view, then swap in the shop photo once it arrives
+  ar = 2.0; const [c] = cnv(256, 128); drawShoe(c, d); const t = tex(c); drawn.push([c, d, t]);
+  mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
+  const h = w / ar;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.userData.h = h;
+  if (d.img) {
+    loading++;
+    photoLoader.load(d.img, pt => {
+      loaded++; if (disposed) return;
+      pt.encoding = THREE.sRGBEncoding; pt.anisotropy = ANISO;
+      const iw = pt.image.width || 2, ih = pt.image.height || 1, a = Math.max(1.2, Math.min(2.6, iw / ih));
+      m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(w, w / a);
+      m.position.y += (w / a - m.userData.h) / 2; m.userData.h = w / a;
+      if (m.userData.item) m.userData.item.pos.y = m.position.y;
+      mat.map = pt; mat.needsUpdate = true; t.dispose();   // keeps alphaTest, so cut-out photos stay see-through
+      on.progress && on.progress(loaded, loading);
+    }, undefined, () => { loaded++; on.progress && on.progress(loaded, loading); });
+  }
+  return m;
+}
+function sizeLabel(text, sub, w, pos, n) {
+  const m = new THREE.MeshBasicMaterial({ map: textTex([{ t: text, f: '800 112px Inter', y: 92 }, { t: sub, f: '700 38px Inter', y: 168, c: '#F14625' }], 384, 208, '#ffffff', 22), transparent: true });
+  const p = plane(Math.max(0.32, Math.min(w - 0.04, 0.62)), 0.18, m, pos.x, 2.78, pos.z, Math.atan2(n.x, n.z));
+  p.position.addScaledVector(n, 0.03);
+}
+// Shoes: one shared run. It starts on the right wall at the door end with size 36, goes back to
+// the end of the shoe part, crosses to the left wall and comes back toward the door: right to left.
+function buildShoes(stock) {
+  const P = PARTS.shoes, len = P.z0 - P.z1;
+  const segs = [
+    { a: new THREE.Vector3(XR, 0, P.z0), dir: new THREE.Vector3(0, 0, -1), len, n: new THREE.Vector3(-1, 0, 0) },
+    { a: new THREE.Vector3(XL, 0, P.z1), dir: new THREE.Vector3(0, 0, 1), len, n: new THREE.Vector3(1, 0, 0) }
+  ];
+  const list = stock.filter(d => d.c === 'Shoes').sort((a, b) => sizeNum(a.s[0]) - sizeNum(b.s[0]) || a.g.localeCompare(b.g) || a.b.localeCompare(b.b) || a.id.localeCompare(b.id));
+  const groups = [];
+  for (let s = 36; s <= 48; s++) groups.push({ k: String(s), sub: 'EU SIZE', list: list.filter(d => d.g !== 'Unisex' && Math.floor(sizeNum(d.s[0])) === s) });
+  const kids = list.filter(d => d.g === 'Unisex' || sizeNum(d.s[0]) < 36);
+  if (kids.length) groups.push({ k: 'KIDS', sub: 'SIZES ' + kids[0].s[0] + '–' + kids[kids.length - 1].s[0], list: kids });
+  const used = segs.map(() => [Infinity, -Infinity]);
+  const seq = runs.shoes = [];
+  let si = 0, cur = 0;
+  for (const g of groups) {
+    const cols = Math.max(1, Math.ceil(g.list.length / ROW_Y.length));
+    const parts = [];
+    for (let ci = 0; ci < cols; ci++) {
+      if (cur + COL_W > segs[si].len && si < segs.length - 1) { si++; cur = 0; }
+      const sg = segs[si], base = sg.a.clone().addScaledVector(sg.dir, cur + COL_W / 2);
+      const span = parts[parts.length - 1];
+      if (span && span[0] === si) span[2] = cur + COL_W; else parts.push([si, cur, cur + COL_W]);
+      used[si][0] = Math.min(used[si][0], cur); used[si][1] = Math.max(used[si][1], cur + COL_W);
+      g.list.slice(ci * ROW_Y.length, (ci + 1) * ROW_Y.length).forEach((d, k) => {
+        const y = ROW_Y[FILL[k]], m = shoeMesh(d);
+        const p = base.clone().addScaledVector(sg.n, 0.11); p.y = y + m.userData.h / 2 + 0.008;
+        m.position.copy(p); m.rotation.y = Math.atan2(sg.n.x, sg.n.z); scene.add(m);
+        bracketM.push(new THREE.Matrix4().compose(base.clone().addScaledVector(sg.n, 0.065).setY(y - 0.004),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sg.n.x, sg.n.z)), new THREE.Vector3(0.24, 0.01, 0.1)));
+        const it = addItem(d, m, p, sg.n, seq, { area: 'Shoes' }); it.size = g.k;
+      });
+      cur += COL_W;
+    }
+    for (const [psi, a, b] of parts) sizeLabel(g.k, g.sub, b - a, segs[psi].a.clone().addScaledVector(segs[psi].dir, (a + b) / 2), segs[psi].n);
+    const first = seq.find(it => it.size === g.k);
+    const [psi, a, b] = parts[0], at = segs[psi].a.clone().addScaledVector(segs[psi].dir, (a + b) / 2).setY(1.4);
+    sizeGroups.push({ k: g.k, n: g.list.length, it: first, at, nrm: segs[psi].n });
+    cur += GROUP_GAP;
+  }
+  segs.forEach((sg, i) => {
+    const [a, b] = used[i]; if (!(b > a)) return;
+    gridPanel(sg, a - 0.05, b + 0.05, 0.12, 2.68);
+    solids.push(sg.n.x < 0 ? { x0: XR - 0.25, x1: XR + 0.1, z0: P.z1, z1: P.z0 } : { x0: XL - 0.1, x1: XL + 0.25, z0: P.z1, z1: P.z0 });
+  });
+  partSign('SHOES', 4.3);
+  // wooden try-on bench in the middle of the shoe part
+  box(0.42, 0.06, 1.5, mWood, 0, 0.46, 2.2, true);
+  for (const dz of [-0.65, 0.65]) box(0.38, 0.43, 0.06, mWood, 0, 0.215, 2.2 + dz);
+}
+function gridPanel(sg, a, b, y0, y1) {
+  const len = b - a, c = sg.a.clone().addScaledVector(sg.dir, (a + b) / 2).addScaledVector(sg.n, 0.02);
+  const t = GRID.clone(); t.needsUpdate = true; t.repeat.set(len / 0.1, (y1 - y0) / 0.1);
+  plane(len, y1 - y0, new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.3 }), c.x, (y0 + y1) / 2, c.z, Math.atan2(sg.n.x, sg.n.z));
+}
+// a sign hanging across the room marks where each part starts
+function partSign(text, z) {
+  const m = new THREE.MeshBasicMaterial({ map: textTex([{ t: text, f: '800 italic 120px Inter', y: 128, c: '#141414' }], 1024, 256, '#ffffff', 28), side: THREE.DoubleSide });
+  plane(1.9, 0.46, m, 0, 2.95, z, 0);
+  box(1.9, 0.03, 0.03, mOr, 0, 2.7, z);
+  for (const x of [-0.8, 0.8]) box(0.01, 0.22, 0.01, mBlack, x, H - 0.11, z);
+}
+
+// clothes: instanced boxes on rails, one colour each
+const BOXGEO = new THREE.BoxGeometry(1, 1, 1);
+function instanced(list, place, area) {
+  const mesh = new THREE.InstancedMesh(BOXGEO, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
+  const seq = [], c = new THREE.Color(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
+  list.forEach((d, i) => {
+    const { p, s, n } = place(d, i);
+    m4.compose(p, q, s); mesh.setMatrixAt(i, m4);
+    c.set(col(d, 0) || '#9a9a9a'); mesh.setColorAt(i, c);
+    addItem(d, null, p, n, seq, { area });
+  });
+  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.userData.seq = seq; scene.add(mesh); clickable.push(mesh);
+  return seq;
+}
+function garmentSize(d) {
+  const t = d.t.toLowerCase();
+  if (t.includes('set')) return 0.82; if (t.includes('jacket') || t.includes('gillet') || t.includes('hoodie')) return 0.72; return 0.64;
+}
+// a wall rail along z at x (out from the wall by `out`), garments hanging edge-on
+function wallRails(list, x, nx, z0, z1, h, depth, area) {
+  const half = Math.ceil(list.length / 2), rails = [2.65, 1.5];
+  for (const y of rails) {
+    box(0.03, 0.03, Math.abs(z1 - z0) + 0.2, mBlack, x + nx * 0.3, y, (z0 + z1) / 2);
+    for (const z of [z0, z1]) box(0.3, 0.03, 0.03, mBlack, x + nx * 0.15, y, z + (z0 > z1 ? (z === z0 ? 0.1 : -0.1) : 0));
+  }
+  solids.push({ x0: Math.min(x, x + nx * 0.62), x1: Math.max(x, x + nx * 0.62), z0: Math.min(z0, z1) - 0.1, z1: Math.max(z0, z1) + 0.1 });
+  return instanced(list, (d, i) => {
+    const up = i < half, k = up ? i : i - half, n = up ? half : list.length - half;
+    const z = z0 + (k + 0.5) * (z1 - z0) / n, gh = h(d), y = rails[up ? 0 : 1] - 0.06 - gh / 2;
+    return { p: new THREE.Vector3(x + nx * 0.3, y, z), s: new THREE.Vector3(depth, gh, 0.05), n: new THREE.Vector3(nx, 0, 0) };
+  }, area);
+}
+function buildClothes(stock) {
+  const P = PARTS.clothes;
+  const typeOrder = ['Jacket', 'Gillet', 'Hoodie', 'T-shirt', 'Pyjama Top', 'Pyjama Set'];
+  const tops = stock.filter(d => d.c === 'Tops').sort((a, b) => (typeOrder.indexOf(a.t) - typeOrder.indexOf(b.t)) || a.b.localeCompare(b.b));
+  const pants = stock.filter(d => d.c === 'Pants').sort((a, b) => a.b.localeCompare(b.b) || a.id.localeCompare(b.id));
+  const day = tops.filter(d => !/pyjama/i.test(d.t)), pj = tops.filter(d => /pyjama/i.test(d.t));
+  partSign('CLOTHES', P.z0 - 0.05);
+  // right wall: jackets, gilets, hoodies and t-shirts; left wall: pants
+  runs.clothes = [];
+  const a = wallRails(day, XR, -1, P.z0 - 0.1, P.z1 + 0.1, garmentSize, 0.5, 'Clothes');
+  const b = wallRails(pants, XL, 1, P.z1 + 0.1, P.z0 - 0.1, () => 0.94, 0.38, 'Clothes');
+  // pyjamas on a free-standing double rail in the middle
+  const zc0 = P.z0 - 0.4, zc1 = P.z1 + 0.4, half = Math.ceil(pj.length / 2);
+  for (const z of [zc0 + 0.1, zc1 - 0.1]) { box(0.8, 0.03, 0.03, mBlack, 0, 1.55, z); box(0.03, 1.55, 0.03, mBlack, 0, 0.78, z); box(0.8, 0.03, 0.4, mBlack, 0, 0.015, z); }
+  for (const x of [-0.3, 0.3]) box(0.03, 0.03, zc0 - zc1, mBlack, x, 1.55, (zc0 + zc1) / 2);
+  solids.push({ x0: -0.65, x1: 0.65, z0: zc1, z1: zc0 });
+  instanced(pj, (d, i) => {
+    const side = i < half ? 1 : -1, k = i < half ? i : i - half, n = i < half ? half : pj.length - half;
+    const z = zc0 - (k + 0.5) * (zc0 - zc1) / n, gh = garmentSize(d);
+    return { p: new THREE.Vector3(side * 0.3, 1.55 - 0.06 - gh / 2, z), s: new THREE.Vector3(0.42, gh, 0.05), n: new THREE.Vector3(side, 0, 0) };
+  }, 'Clothes');
+  sign('TOPS', 1.2, 0.3, XR - 0.02, 3.0, (P.z0 + P.z1) / 2, -Math.PI / 2);
+  sign('PANTS', 1.2, 0.3, XL + 0.02, 3.0, (P.z0 + P.z1) / 2, Math.PI / 2);
+}
+// socks, underwear and accessories: cards on wire grid on both walls
+function packWalls(list, P, title, area) {
+  const rows = 6, half = Math.ceil(list.length / 2);
+  partSign(title, P.z0 - 0.05);
+  const seq = [];
+  [[XR, -1, list.slice(0, half)], [XL, 1, list.slice(half)]].forEach(([x, nx, part]) => {
+    const cols = Math.ceil(part.length / rows), dz = (P.z0 - P.z1) / Math.max(1, cols);
+    const sg = { a: new THREE.Vector3(x, 0, P.z0), dir: new THREE.Vector3(0, 0, -1), n: new THREE.Vector3(nx, 0, 0) };
+    gridPanel(sg, 0, P.z0 - P.z1, 0.25, 2.6);
+    part.forEach((d, i) => {
+      const ci = Math.floor(i / rows), ri = i % rows;
+      const z = P.z0 - (ci + 0.5) * dz, y = 2.32 - ri * 0.38;
+      const [c] = cnv(160, 208); drawPack(c, d);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.31), new THREE.MeshBasicMaterial({ map: tex(c), transparent: true }));
+      m.position.set(x + nx * 0.08, y, z); m.rotation.y = nx > 0 ? Math.PI / 2 : -Math.PI / 2; scene.add(m);
+      box(0.08, 0.012, 0.012, mBlack, x + nx * 0.05, y + 0.145, z);
+      addItem(d, m, m.position, new THREE.Vector3(nx, 0, 0), seq, { area });
+    });
+    solids.push({ x0: Math.min(x, x + nx * 0.3), x1: Math.max(x, x + nx * 0.3), z0: P.z1, z1: P.z0 });
+  });
+  return seq;
+}
+function buildPacks(stock) {
+  const acc = stock.filter(d => d.c === 'Underwear' || d.c === 'Accessories').sort((a, b) => a.c.localeCompare(b.c) || a.t.localeCompare(b.t));
+  const socks = stock.filter(d => d.c === 'Socks').sort((a, b) => a.t.localeCompare(b.t) || a.b.localeCompare(b.b));
+  packWalls(acc, PARTS.acc, 'ACCESSORIES', 'Accessories and underwear');
+  packWalls(socks, PARTS.socks, 'SOCKS', 'Socks');
+}
+// window displays behind the glass: boots on white cubes, a jacket and ski pants
+function buildWindows(stock) {
+  const FZ = ROOM.zf, boots = stock.filter(d => d.c === 'Shoes' && /boot/i.test(d.t) && d.g !== 'Unisex').slice(0, 4);
+  const seq = [];
+  [[-2.15, 0.35], [-1.45, 0.7], [-2.15, 1.05], [-1.45, 1.4]].forEach(([x, h], i) => {
+    box(0.6, h, 0.5, mWhite, x, h / 2, FZ - 0.4, true);
+    const d = boots[i]; if (!d) return;
+    const m = shoeMesh(d); m.position.set(x, h + m.userData.h / 2 + 0.01, FZ - 0.4); scene.add(m);
+    addItem(d, m, m.position, new THREE.Vector3(0, 0, -1), seq, { area: 'Window' });
+  });
+  const jacket = stock.find(d => d.t === 'Jacket'), skiP = stock.find(d => d.c === 'Pants');
+  box(1.4, 0.03, 0.03, mBlack, 1.8, 2.35, FZ - 0.35);
+  instanced([jacket, skiP].filter(Boolean), (d, i) => ({
+    p: new THREE.Vector3(1.45 + i * 0.75, i ? 1.75 : 1.95, FZ - 0.35), s: i ? new THREE.Vector3(0.36, 0.95, 0.06) : new THREE.Vector3(0.56, 0.72, 0.12),
+    n: new THREE.Vector3(0, 0, -1)
+  }), 'Window');
+  solids.push({ x0: 1.0, x1: 2.6, z0: FZ - 0.6, z1: FZ });
+}
+function plant(x, y, z) {
+  box(0.26, 0.28, 0.26, mBlack, x, y + 0.14, z);
+  const leaf = new THREE.MeshLambertMaterial({ color: 0x3f7f3a });
+  for (let i = 0; i < 7; i++) {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.16 + Math.random() * 0.06, 10, 8), leaf);
+    s.scale.y = 0.45; s.position.set(x + Math.cos(i) * 0.18, y + 0.42 + Math.random() * 0.35, z + Math.sin(i) * 0.18); scene.add(s);
+  }
+}
+// taupe counter with a rounded end, in front of the back wall (no stairs)
+let counterMesh = null;
+function buildCounter() {
+  const cx = -0.2, cz = ROOM.zb + 1.15;
+  counterMesh = box(1.5, 0.92, 0.66, mTaupe, cx, 0.46, cz, true);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 32, 1, false, 0, Math.PI), mTaupe);
+  top.position.set(cx + 0.75, 0.94, cz); scene.add(top);
+  box(1.56, 0.05, 0.84, mTaupe, cx, 0.94, cz);
+  counterMesh.userData.counter = true; clickable.push(counterMesh); top.userData.counter = true; clickable.push(top);
+  solids.push({ x0: cx + 0.7, x1: cx + 1.2, z0: cz - 0.42, z1: cz + 0.42 });
+  box(0.24, 0.26, 0.24, mWhite, cx + 0.45, 1.1, cz - 0.12);
+  const fl = new THREE.MeshLambertMaterial({ color: 0xf8f6ef });
+  for (let i = 0; i < 9; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), fl); s.position.set(cx + 0.45 + Math.cos(i * 2.1) * 0.12, 1.3 + Math.random() * 0.12, cz - 0.12 + Math.sin(i * 2.1) * 0.12); scene.add(s); }
+  for (const dx of [-0.5, -0.25]) box(0.22, 0.3, 0.12, mKraft, cx + dx, 1.12, cz - 0.12);
+  plane(0.14, 0.08, new THREE.MeshBasicMaterial({ map: textTex([{ t: 'FLEX', f: '800 italic 90px Inter', y: 64 }], 256, 128, '#ffffff') }), cx - 0.5, 1.14, cz - 0.055, 0);
+  // black office chair behind the counter
+  box(0.5, 0.08, 0.5, mBlack, cx - 0.2, 0.5, cz - 0.7); box(0.5, 0.6, 0.08, mBlack, cx - 0.2, 0.85, cz - 0.95);
+  box(0.06, 0.45, 0.06, mBlack, cx - 0.2, 0.25, cz - 0.7);
+  solids.push({ x0: cx - 0.5, x1: cx + 0.1, z0: ROOM.zb, z1: cz });
+  plane(1.3, 0.32, new THREE.MeshBasicMaterial({ map: textTex([{ t: 'PAY HERE', f: '800 italic 90px Inter', y: 70 }, { t: 'tap to see your bag', f: '600 34px Inter', y: 150, c: '#5d5d5b' }], 640, 200), transparent: true }), cx, 0.62, cz + 0.335, 0);
+}
+
+/* ---------- movement and camera ---------- */
+const pos = new THREE.Vector3(0, 1.6, 11.5);
+let yaw = 0, pitch = -0.02;
+let mode = 'start', walkTo = null;
+const keys = {}; let joyV = { x: 0, y: 0 };
+const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), curLook = new THREE.Vector3();
+const R = 0.32;
+function dirFrom(y, p) { return new THREE.Vector3(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)); }
+function collide(v) {
+  v.z = Math.max(ROOM.zb + 0.3, Math.min(16, v.z));
+  if (v.z < ROOM.zf + 0.3) v.x = Math.max(ROOM.x0 + 0.1 + R, Math.min(ROOM.x1 - 0.1 - R, v.x)); else v.x = Math.max(-12, Math.min(12, v.x));
+  for (let pass = 0; pass < 2; pass++) for (const b of solids) {
+    const x0 = b.x0 - R, x1 = b.x1 + R, z0 = b.z0 - R, z1 = b.z1 + R;
+    if (v.x > x0 && v.x < x1 && v.z > z0 && v.z < z1) {
+      const dl = v.x - x0, dr = x1 - v.x, db = v.z - z0, df = z1 - v.z, m = Math.min(dl, dr, db, df);
+      if (m === dl) v.x = x0; else if (m === dr) v.x = x1; else if (m === db) v.z = z0; else v.z = z1;
+    }
+  }
+}
+function whereAmI(p) {
+  if (p.z > ROOM.zf) return 'Outside the store';
+  if (p.z > PARTS.shoes.z1 - 0.1) return 'Shoes';
+  if (p.z > PARTS.clothes.z1 - 0.1) return 'Clothes';
+  if (p.z > PARTS.acc.z1 - 0.07) return 'Accessories';
+  return p.z > ROOM.zb + 2.0 ? 'Socks' : 'Socks and counter';
+}
+let tw = null;
+const ease = t => t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function tweenTo(toPos, toLook, dur, done) {
+  const fromLook = mode === 'focus' || mode === 'tween' ? curLook.clone() : pos.clone().add(dirFrom(yaw, pitch));
+  tw = { a: camera.position.clone(), b: toPos.clone(), la: fromLook, lb: toLook.clone(), t: 0, dur, done }; mode = 'tween';
+}
+function settle(p, look) {
+  const d = look.clone().sub(p).normalize();
+  yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(Math.max(-0.9, Math.min(0.9, d.y))); pos.copy(p); mode = 'walk';
+}
+function travelTo(p, look) {
+  if (cur) { cur = null; on.select && on.select(null); }
+  const path = p.clone(); path.y = 1.6; collide(path);
+  const dist = camera.position.distanceTo(path);
+  tweenTo(path, look, Math.min(2.2, 0.6 + dist * 0.09), () => settle(path, look));
+}
+
+/* focus on one item */
+let cur = null, orbit = 0, elev = 0;
+function focusPos(it) {
+  const n = it.n.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbit);
+  const dist = it.d.c === 'Shoes' ? 0.85 : 1.15;
+  const p = it.pos.clone().addScaledVector(n, dist); p.y = Math.max(0.9, Math.min(2.0, it.pos.y + 0.06 + elev));
+  // the details sheet covers the lower part of the screen, so aim a little below the item to lift it into view
+  const look = it.pos.clone(); look.y -= innerWidth < innerHeight ? dist * 0.34 : dist * 0.16;
+  return [p, look];
+}
+function focus(it) {
+  cur = it; orbit = 0; elev = 0;
+  const [p, c] = focusPos(it);
+  tweenTo(p, c, 0.8, () => { mode = 'focus'; }); on.select && on.select(it); hideHint();
+}
+function unfocus() {
+  if (!cur) return;
+  const it = cur, p = it.pos.clone().addScaledVector(it.n, 2.0); p.y = 1.6; collide(p);
+  const look = it.pos.clone(); look.y = 1.35;
+  tweenTo(p, look, 0.6, () => settle(p, look));
+  cur = null; on.select && on.select(null);
+}
+function step(k) { if (!cur) return; const s = cur.seq; focus(s[(cur.idx + k + s.length) % s.length]); }
+
+/* ---------- input ---------- */
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let down = null;
+canvas.addEventListener('pointerdown', e => {
+  if (down) return;
+  down = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), drag: false };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!down || e.pointerId !== down.id) return;
+  const dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) down.drag = true;
+  if (!down.drag) return;
+  if (mode === 'walk') { yaw += dx * 0.0055; pitch = Math.max(-0.75, Math.min(0.65, pitch + dy * 0.0045)); walkTo = null; hideHint(); }
+  else if (mode === 'focus') { orbit = Math.max(-0.9, Math.min(0.9, orbit - dx * 0.005)); elev = Math.max(-0.4, Math.min(0.6, elev + dy * 0.004)); }
+});
+function endPointer(e) {
+  if (!down || e.pointerId !== down.id) return;
+  const tap = !down.drag && performance.now() - down.t < 600; down = null;
+  if (tap) onTap(e.clientX, e.clientY);
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', e => { if (down && e.pointerId === down.id) down = null; });
+function pick(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects(clickable, false)[0];
+}
+function onTap(cx, cy) {
+  if (mode !== 'walk' && mode !== 'focus') return;
+  const hit = pick(cx, cy); if (!hit) return;
+  const o = hit.object, u = o.userData;
+  const it = u.item || (u.seq && hit.instanceId != null ? u.seq[hit.instanceId] : null);
+  if (it) { focus(it); return; }
+  if (mode === 'focus') { unfocus(); return; }
+  if (u.counter) { on.counter && on.counter(); return; }
+  if (u.floor) { walkTo = new THREE.Vector3(hit.point.x, 1.6, hit.point.z); collide(walkTo); hideHint(); }
+}
+function onKeyDown(e) {
+  if (e.target.closest && e.target.closest('button,input,textarea') ) return;
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'Escape' && mode === 'focus') unfocus();
+  if (mode === 'focus' && e.key === 'ArrowRight') step(1);
+  if (mode === 'focus' && e.key === 'ArrowLeft') step(-1);
+}
+function onKeyUp(e) { keys[e.key.toLowerCase()] = false; }
+function onBlur() { for (const k in keys) keys[k] = false; }
+addEventListener('keydown', onKeyDown); addEventListener('keyup', onKeyUp); addEventListener('blur', onBlur);
+let hintOff = false;
+function hideHint() { if (!hintOff) { hintOff = true; on.hint && on.hint(); } }
+
+/* ---------- places, sizes and the public API ---------- */
+const places = [];
+function buildPlaces() {
+  const first = runs.shoes[0];
+  places.push(
+    { key: 'door', t: 'Front door', s: 'Just inside', p: new THREE.Vector3(0, 1.6, 5.0), l: new THREE.Vector3(0, 1.45, -2) },
+    { key: 'shoes', t: 'Shoes', s: runs.shoes.length + ' pairs, from size 36', p: new THREE.Vector3(0.6, 1.6, 4.6), l: first ? first.pos.clone().setY(1.3) : new THREE.Vector3(XR, 1.3, 4) },
+    { key: 'clothes', t: 'Clothes', s: 'Tops, pants, pyjamas', p: new THREE.Vector3(0, 1.6, 0.6), l: new THREE.Vector3(0, 1.4, -3) },
+    { key: 'acc', t: 'Accessories', s: 'Underwear, gloves, bags', p: new THREE.Vector3(0.2, 1.6, -3.0), l: new THREE.Vector3(XR, 1.4, -4.0) },
+    { key: 'socks', t: 'Socks', s: 'Near the back', p: new THREE.Vector3(-0.2, 1.6, -3.9), l: new THREE.Vector3(XL, 1.4, -5.2) },
+    { key: 'counter', t: 'Counter', s: 'At the back', p: new THREE.Vector3(1.4, 1.6, -2.6), l: new THREE.Vector3(-0.2, 1.0, ROOM.zb + 1.15) }
+  );
+}
+let disposed = false;
+const stock = products;
+buildShell();
+buildShoes(stock); buildClothes(stock); buildPacks(stock); buildWindows(stock); buildCounter();
+{
+  const br = new THREE.InstancedMesh(BOXGEO, mBlack, bracketM.length);
+  bracketM.forEach((m, i) => br.setMatrixAt(i, m)); br.instanceMatrix.needsUpdate = true; scene.add(br);
+}
+buildPlaces();
+
+/* ---------- loop ---------- */
+function resize() {
+  const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 74 : 62; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+const clock = new THREE.Clock();
+camera.position.copy(pos);
+let lastWhere = '', raf = 0;
+function frame() {
+  if (disposed) return;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (mode === 'walk') {
+    const speed = 2.6 * dt; let f = 0, s = 0;
+    if (keys['w'] || keys['arrowup']) f += 1; if (keys['s'] || keys['arrowdown']) f -= 1;
+    if (keys['a']) s -= 1; if (keys['d']) s += 1;
+    if (keys['arrowleft']) yaw += 1.8 * dt; if (keys['arrowright']) yaw -= 1.8 * dt;
+    f -= joyV.y; s += joyV.x;
+    if (f || s) {
+      walkTo = null; fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); tmp.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      pos.addScaledVector(fwd, f * speed).addScaledVector(tmp, s * speed);
+    } else if (walkTo) {
+      tmp.subVectors(walkTo, pos); tmp.y = 0; const d = tmp.length();
+      if (d < 0.05) walkTo = null; else pos.addScaledVector(tmp.normalize(), Math.min(d, speed * 1.2));
+    }
+    collide(pos); camera.position.copy(pos); camera.lookAt(tmp.copy(pos).add(dirFrom(yaw, pitch)));
+  } else if (mode === 'tween' && tw) {
+    tw.t = Math.min(1, tw.t + dt / tw.dur); const k = ease(tw.t);
+    camera.position.lerpVectors(tw.a, tw.b, k); curLook.lerpVectors(tw.la, tw.lb, k); camera.lookAt(curLook);
+    if (tw.t >= 1) { const d = tw.done; tw = null; d && d(); }
+  } else if (mode === 'focus' && cur) {
+    const [p, c] = focusPos(cur); camera.position.lerp(p, 0.18); curLook.lerp(c, 0.18); camera.lookAt(curLook);
+  } else if (mode === 'start') { camera.position.copy(pos); camera.lookAt(0, 2.4, 0); }
+  const w = mode === 'start' ? '' : whereAmI(camera.position);
+  if (w !== lastWhere) { lastWhere = w; on.where && on.where(w); }
+  renderer.render(scene, camera);
+  raf = requestAnimationFrame(frame);
+}
+raf = requestAnimationFrame(frame);
+
+return {
+  _debug: { runs, items },
+  places: places.map(p => ({ key: p.key, title: p.t, sub: p.s })),
+  sizes: sizeGroups.map(g => ({ label: g.k, count: g.n })),
+  enter() { const to = new THREE.Vector3(0, 1.6, 5.0), look = new THREE.Vector3(0, 1.45, -2); tweenTo(to, look, 2.4, () => settle(to, look)); },
+  goTo(key) { const p = places.find(x => x.key === key); if (p) travelTo(p.p, p.l); },
+  goToSize(i) { const g = sizeGroups[i]; if (!g) return; const p = g.at.clone().addScaledVector(g.nrm, 2.3); p.y = 1.6; travelTo(p, g.at.clone().setY(1.4)); },
+  step(k) { step(k); },
+  close() { unfocus(); },
+  setJoy(x, y) { joyV = { x, y }; if ((x || y) && mode === 'focus') unfocus(); if (x || y) { walkTo = null; hideHint(); } },
+  resize,
+  dispose() {
+    disposed = true; cancelAnimationFrame(raf);
+    removeEventListener('resize', resize); removeEventListener('keydown', onKeyDown); removeEventListener('keyup', onKeyUp); removeEventListener('blur', onBlur);
+    scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+    renderer.dispose();
+  }
+};
+}
