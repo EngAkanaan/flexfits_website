@@ -18,6 +18,9 @@ import TagsManagerPanel from './components/TagsManagerPanel';
 const Store3DPage = lazy(() => import('./components/Store3DPage'));
 
 const BRAND_LOGO_SRC = '/flex-logo.JPG';
+// The new FLEX Outlet logo, with no background: dark letters for light bars, light letters for dark ones.
+const BRAND_LOGO_ON_LIGHT = '/brand/flex-logo-dark.webp';
+const BRAND_LOGO_ON_DARK = '/brand/flex-logo-light.webp';
 const GENDER_OPTIONS: ProductGender[] = ['Men', 'Women', 'Unisex'];
 const NUMERIC_SIZE_FILTER_OPTIONS = Array.from({ length: 16 }, (_, i) => String(35 + i));
 const CLOTHING_SIZE_FILTER_OPTIONS = ['S', 'M', 'L', 'XL'];
@@ -596,10 +599,10 @@ function buildEditableSizeStock(product: Product): ProductSizeStock[] {
   }));
 }
 
-const FlexLogo = ({ className = "h-12" }: { className?: string }) => (
+const FlexLogo = ({ className = "h-12", onDark = false }: { className?: string; onDark?: boolean }) => (
   <img
-    src={BRAND_LOGO_SRC}
-    alt="Flex Fits"
+    src={onDark ? BRAND_LOGO_ON_DARK : BRAND_LOGO_ON_LIGHT}
+    alt="FLEX Outlet"
     className={`${className} w-auto object-contain`}
   />
 );
@@ -1762,11 +1765,7 @@ const App: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
           <div className="space-y-4">
             <div onClick={() => {setView('home'); window.scrollTo(0,0);}} className="cursor-pointer group">
-              <img
-                src="/flex-logo-bbg.JPG"
-                alt="Flex Fits"
-                className="h-12 w-auto object-contain group-hover:scale-110 transition-transform"
-              />
+              <FlexLogo onDark className="h-14 group-hover:scale-110 transition-transform" />
             </div>
             <p className="text-gray-500 text-xs font-medium leading-relaxed max-w-sm italic">
               Premium apparel and curated footwear for those who demand uncompromising originality. Every item in our catalog is 100% verified authentic. Trusted across Lebanon.
@@ -1871,11 +1870,12 @@ const App: React.FC = () => {
           <div className="flex justify-between items-center h-16 md:h-[72px]">
             <div className="flex items-center gap-6">
               <div onClick={() => setView('home')} className="cursor-pointer hover:opacity-80 transition-opacity">
-                <FlexLogo className="h-7 text-black" />
+                <FlexLogo className="h-9 md:h-10" />
               </div>
               <div className="hidden md:flex gap-5 font-semibold text-sm uppercase tracking-wide text-gray-600">
                 <button onClick={() => setView('home')} className={view === 'home' ? 'text-orange-600' : ''}>Home</button>
                 <button onClick={() => { setView('shop'); window.scrollTo(0, 0); }} className={view === 'shop' ? 'text-orange-600' : ''}>Shop</button>
+                <button onClick={() => setView('3d')} className={view === '3d' ? 'text-orange-600' : ''}>3D Store</button>
               </div>
             </div>
             <div className="flex items-center gap-4">
@@ -1886,6 +1886,7 @@ const App: React.FC = () => {
                   value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setView('shop'); }}
                 />
               </div>
+              <button onClick={() => setView('3d')} className="md:hidden bg-orange-600 text-white rounded-full px-3 h-9 text-xs font-extrabold uppercase tracking-wide" aria-label="Walk into the 3D store">3D Store</button>
               <button onClick={() => setView('cart')} aria-label="Open bag" className="relative p-2 text-gray-600 hover:text-orange-600 transition-colors">
                 <ShoppingBag size={22} />
                 {cart.length > 0 && (

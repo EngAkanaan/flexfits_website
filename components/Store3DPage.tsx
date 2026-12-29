@@ -18,6 +18,8 @@ interface StoreScene {
   step(k: number): void; close(): void; setJoy(x: number, y: number): void; resize(): void; dispose(): void;
   /** Fill the hand basket with what is in the bag ("productId::size" keys). */
   setBasket(keys: string[]): void;
+  /** Photos the cut-out step could not clean, with the reason. */
+  photoNotes(): [string, string][];
 }
 
 interface Store3DPageProps {
@@ -63,6 +65,9 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
   const [adding, setAdding] = useState(false);
   const [photos, setPhotos] = useState<[number, number]>([0, 0]);
   const [failed, setFailed] = useState(false);
+  // /3d?photos lists the shoe photos that could not be cut out cleanly, for whoever looks after the photos
+  const showPhotoNotes = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('photos');
+  const [notes, setNotes] = useState<[string, string][]>([]);
   const [menu, setMenu] = useState<{ places: StoreScene['places']; sizes: StoreScene['sizes'] }>({ places: [], sizes: [] });
 
   // the basket in your hand always shows what is in the store's bag
@@ -95,7 +100,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
           counter: onOpenBag,
           where: setWhere,
           hint: () => setTimeout(() => setHint(false), 1200),
-          progress: (a: number, b: number) => setPhotos([a, b]),
+          progress: (a: number, b: number) => { setPhotos([a, b]); if (showPhotoNotes && a === b) setNotes(scene.photoNotes()); },
           lost: () => { setFailed(true); setStarted(false); },
         },
       }) as StoreScene;
@@ -190,7 +195,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
       {!started && (
         <div className="absolute inset-0 grid place-items-center p-6 text-center text-white" style={{ background: 'linear-gradient(180deg,rgba(32,36,43,.35),rgba(32,36,43,.9))' }}>
           <div className="max-w-md">
-            <div className="bg-white rounded-2xl px-5 py-4 inline-block"><img src="/3d/flex-logo.webp" alt="FLEX Outlet, Your Home For Real Brands" className="w-[min(70vw,300px)]" /></div>
+            <img src="/brand/flex-logo-light.webp" alt="FLEX Outlet, Your Home For Real Brands" className="w-[min(70vw,300px)] mx-auto" />
             <p className="mt-4 mb-6 font-medium">Walk into the FLEX store with your basket. Shoes come first along both walls, starting with size 36 on the right, then clothes, accessories and socks, with the counter at the back.</p>
             <button
               onClick={() => { setStarted(true); sceneRef.current?.enter(); }}
@@ -201,6 +206,16 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
             </button>
             {photos[1] > 0 && photos[0] < photos[1] && <small className="block mt-3 text-xs opacity-80">Loading shoe photos {photos[0]}/{photos[1]}</small>}
           </div>
+        </div>
+      )}
+
+      {showPhotoNotes && (
+        <div className="absolute left-3 right-3 bg-white/95 rounded-2xl p-3 text-xs max-h-[40vh] overflow-y-auto shadow" style={{ top: 'calc(110px + env(safe-area-inset-top))' }}>
+          <p className="font-extrabold mb-1">Shoe photos to check ({photos[0]}/{photos[1]} loaded): {notes.length}</p>
+          {notes.map(([id, why], i) => {
+            const p = byId.get(id);
+            return <p key={i}><b>{id}</b> {p ? `${p.brandName} ${p.type}` : ''}: {why}</p>;
+          })}
         </div>
       )}
 

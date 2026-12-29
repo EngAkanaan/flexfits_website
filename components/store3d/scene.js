@@ -264,6 +264,105 @@ const sizeGroups = [];                // shoe size groups in wall order
 // Shop photos: fetched a few at a time, nearest the door first, and shrunk to a small
 // texture before they reach the GPU. A full-size photo per shoe is what used to crash iPhones.
 const PHOTO_MAX = PHONE ? 160 : 320;
+// Turn a shop photo into a clean side-on cut-out: remove a plain background, keep one shoe
+// when the photo shows a pair, and level it so the sole runs flat. Photos it can't clean are
+// kept as they are and listed in photoNotes, which /3d?photos shows.
+const photoNotes = [];
+function cutOut(img, id) {
+  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, k = Math.min(1, 360 / Math.max(iw, ih));
+  const W = Math.max(8, Math.round(iw * k)), H = Math.max(8, Math.round(ih * k));
+  const [c, g] = cnv(W, H); g.drawImage(img, 0, 0, W, H);
+  let data;
+  try { data = g.getImageData(0, 0, W, H); } catch (e) { photoNotes.push([id, 'photo could not be read']); return { c, note: 'unreadable' }; }
+  const px = data.data, N = W * H;
+  // 1. background colour from the border: the most common colour there (a shoe may touch an edge)
+  const border = [];
+  for (let x = 0; x < W; x++) border.push(x, (H - 1) * W + x);
+  for (let y = 1; y < H - 1; y++) border.push(y * W, y * W + W - 1);
+  const med = ch => { const v = border.map(i => px[i * 4 + ch]).sort((a, b) => a - b); return v[v.length >> 1]; };
+  const br = med(0), bgc = med(1), bb = med(2);
+  let near = 0, vv = 0, n = 0;
+  for (const i of border) {
+    const d = Math.abs(px[i * 4] - br) + Math.abs(px[i * 4 + 1] - bgc) + Math.abs(px[i * 4 + 2] - bb);
+    if (d < 40) { near++; vv += d * d; n++; }
+  }
+  const alreadyCut = px[3] < 250 && px[(N - 1) * 4 + 3] < 250;     // photo already has a see-through background
+  const plain = alreadyCut || near / border.length > 0.7;
+  if (!plain) { photoNotes.push([id, 'background is not plain, photo kept as it is']); return { c, note: 'busy background' }; }
+  const dist = i => alreadyCut ? (px[i * 4 + 3] < 30 ? 0 : 999) : Math.abs(px[i * 4] - br) + Math.abs(px[i * 4 + 1] - bgc) + Math.abs(px[i * 4 + 2] - bb);
+  // 2. flood fill the background from the edges
+  const sd = Math.sqrt(vv / Math.max(1, n)), TOL = alreadyCut ? 1 : sd < 10 ? 26 : 54, bg = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
+  for (const i of border) if (!bg[i] && dist(i) < TOL) { bg[i] = 1; q[qt++] = i; }
+  while (qh < qt) {
+    const i = q[qh++], x = i % W, y = (i / W) | 0;
+    const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+    for (const j of nb) if (j >= 0 && !bg[j] && dist(j) < TOL) { bg[j] = 1; q[qt++] = j; }
+  }
+  // 3. separate shoes: keep the biggest piece, drop the second shoe of a pair and small specks
+  const lab = new Int32Array(N); let L = 0; const areas = [0];
+  for (let s = 0; s < N; s++) {
+    if (bg[s] || lab[s]) continue;
+    L++; let a = 0; qh = qt = 0; q[qt++] = s; lab[s] = L;
+    while (qh < qt) {
+      const i = q[qh++], x = i % W, y = (i / W) | 0; a++;
+      const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+      for (const j of nb) if (j >= 0 && !bg[j] && !lab[j]) { lab[j] = L; q[qt++] = j; }
+    }
+    areas.push(a);
+  }
+  let best = 1; for (let l = 2; l <= L; l++) if (areas[l] > areas[best]) best = l;
+  if (!L || areas[best] < N * 0.02) { photoNotes.push([id, 'no shoe found on the background']); return { c, note: 'empty' }; }
+  const sorted = areas.slice(1).sort((a, b) => b - a), pair = sorted.length > 1 && sorted[1] > sorted[0] * 0.3;
+  // holes inside the shoe (laces, gaps) stay solid unless they reach the outside background
+  let x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (let i = 0; i < N; i++) {
+    const keep = lab[i] === best;
+    if (!keep) { if (!bg[i] && lab[i] !== best) px[i * 4 + 3] = 0; else if (bg[i]) px[i * 4 + 3] = 0; continue; }
+    const x = i % W, y = (i / W) | 0;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    // soften the edge a little
+    const x_ = i % W, y_ = (i / W) | 0;
+    if ((x_ > 0 && bg[i - 1]) || (x_ < W - 1 && bg[i + 1]) || (y_ > 0 && bg[i - W]) || (y_ < H - 1 && bg[i + W])) px[i * 4 + 3] = Math.min(px[i * 4 + 3], 170);
+  }
+  g.putImageData(data, 0, 0);
+  // 4. level it: the sole's ground line is the longest edge of the lower outline
+  const bottom = [];
+  for (let x = x0; x <= x1; x++) { for (let y = y1; y >= y0; y--) { if (lab[y * W + x] === best) { bottom.push([x, y]); break; } } }
+  let angle = 0;
+  if (bottom.length > 10) {
+    const hull = [];                        // lower convex hull, left to right (y grows downward)
+    for (const p of bottom) {
+      while (hull.length >= 2) {
+        const [ax, ay] = hull[hull.length - 2], [bx, by] = hull[hull.length - 1];
+        if ((bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax) <= 0) hull.pop(); else break;
+      }
+      hull.push(p);
+    }
+    let bestLen = 0;
+    for (let i = 1; i < hull.length; i++) {
+      const dx = hull[i][0] - hull[i - 1][0], dy = hull[i][1] - hull[i - 1][1], len = Math.hypot(dx, dy);
+      if (len > bestLen) { bestLen = len; angle = Math.atan2(dy, dx); }
+    }
+    if (bestLen < (x1 - x0) * 0.35) angle = 0;           // no clear ground line
+  }
+  const deg = Math.abs(angle * 180 / Math.PI);
+  if (deg > 30) { photoNotes.push([id, 'shoe is shown at a steep angle, kept as it is']); angle = 0; }
+  else if (deg < 2) angle = 0;
+  // 5. crop (and rotate) into the final small texture
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  const rw = bw * cos + bh * sin, rh = bw * sin + bh * cos;
+  const s = Math.min(1, PHOTO_MAX / Math.max(rw, rh));
+  const [o, og] = cnv(Math.max(2, Math.round(rw * s) + 4), Math.max(2, Math.round(rh * s) + 4));
+  og.translate(o.width / 2, o.height / 2); og.rotate(-angle); og.scale(s, s);
+  og.drawImage(c, x0, y0, bw, bh, -bw / 2, -bh / 2, bw, bh);
+  c.width = c.height = 0;
+  // after levelling, a single side-on shoe is long and low; a squarer shape is usually a pair or a front view
+  const ratio = rw / rh;
+  if (pair) photoNotes.push([id, 'photo had two shoes, kept one']);
+  if (ratio < 1.55) photoNotes.push([id, 'may show two overlapping shoes or an angled view']);
+  else if (ratio > 3.0) photoNotes.push([id, 'may show two shoes touching side by side']);
+  return { c: o, a: o.width / o.height, cut: true };
+}
 const photoCache = new Map();         // url -> Promise<{ t, a }>
 const photoQueue = []; let photoBusy = 0;
 function pumpPhotos() {
@@ -273,18 +372,23 @@ function pumpPhotos() {
     const done = (res) => { photoBusy--; img.onload = img.onerror = null; img.src = ''; job.resolve(res); pumpPhotos(); };
     img.onload = () => {
       if (disposed) return done(null);
-      const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, k = Math.min(1, PHOTO_MAX / Math.max(iw, ih));
-      const w = Math.max(2, Math.round(iw * k)), h = Math.max(2, Math.round(ih * k));
-      const [c, g] = cnv(w, h); g.drawImage(img, 0, 0, w, h);
-      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = ANISO;
-      done({ t, a: iw / ih, c });
+      let r;
+      try { r = cutOut(img, job.id); } catch (e) { r = null; }
+      if (!r) return done(null);
+      if (!r.cut) {                    // not cleaned: still shrink it before it reaches the GPU
+        const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, k = Math.min(1, PHOTO_MAX / Math.max(iw, ih));
+        const [c2, g2] = cnv(Math.max(2, Math.round(iw * k)), Math.max(2, Math.round(ih * k))); g2.drawImage(img, 0, 0, c2.width, c2.height);
+        r.c.width = r.c.height = 0; r = { c: c2, a: iw / ih };
+      }
+      const t = new THREE.CanvasTexture(r.c); t.encoding = THREE.sRGBEncoding; t.anisotropy = ANISO;
+      done({ t, a: r.a, c: r.c });
     };
     img.onerror = () => done(null);
     img.src = job.url;
   }
 }
-function loadPhoto(url, z) {
-  if (!photoCache.has(url)) photoCache.set(url, new Promise(resolve => { photoQueue.push({ url, z, resolve }); }));
+function loadPhoto(url, z, id) {
+  if (!photoCache.has(url)) photoCache.set(url, new Promise(resolve => { photoQueue.push({ url, z, id, resolve }); }));
   return photoCache.get(url);
 }
 function startPhotos() { photoQueue.sort((a, b) => b.z - a.z); pumpPhotos(); }
@@ -308,10 +412,10 @@ function shoeMesh(d) {
   if (d.img) {
     loading++;
     // the queue is sorted once everything is placed; the position is set by then
-    Promise.resolve().then(() => loadPhoto(d.img, m.position.z)).then(r => {
+    Promise.resolve().then(() => loadPhoto(d.img, m.position.z, d.id)).then(r => {
       loaded++; on.progress && on.progress(loaded, loading);
       if (!r || disposed) return;
-      const a = Math.max(1.2, Math.min(2.6, r.a));
+      const a = Math.max(0.8, Math.min(4, r.a));
       m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(w, w / a);
       m.position.y += (w / a - m.userData.h) / 2; m.userData.h = w / a;
       if (m.userData.item) m.userData.item.pos.y = m.position.y;
@@ -818,7 +922,8 @@ function frame() {
 raf = requestAnimationFrame(frame);
 
 return {
-  _debug: { runs, items, info: () => renderer.info, texSizes: () => { const m = {}; const seen = new Set(); const f = o => { const t = o.material && o.material.map; if (t && !seen.has(t) && t.image) { seen.add(t); const k = t.image.width + 'x' + t.image.height; m[k] = (m[k] || 0) + 1; } }; scene.traverse(f); hud.traverse(f); return m; }, texBytes: () => { let b = 0; const seen = new Set(); const add = t => { if (!t || seen.has(t) || !t.image) return; seen.add(t); const w = t.image.width || 0, h = t.image.height || 0; b += w * h * 4 * (t.generateMipmaps ? 1.33 : 1); }; scene.traverse(o => { if (o.material) add(o.material.map); }); hud.traverse(o => { if (o.material) add(o.material.map); }); return b; } },
+  _debug: { runs, items, focusId: id => { const it = items.find(i => i.d.id === id && i.area === 'Shoes'); if (it) focus(it); }, info: () => renderer.info, texSizes: () => { const m = {}; const seen = new Set(); const f = o => { const t = o.material && o.material.map; if (t && !seen.has(t) && t.image) { seen.add(t); const k = t.image.width + 'x' + t.image.height; m[k] = (m[k] || 0) + 1; } }; scene.traverse(f); hud.traverse(f); return m; }, texBytes: () => { let b = 0; const seen = new Set(); const add = t => { if (!t || seen.has(t) || !t.image) return; seen.add(t); const w = t.image.width || 0, h = t.image.height || 0; b += w * h * 4 * (t.generateMipmaps ? 1.33 : 1); }; scene.traverse(o => { if (o.material) add(o.material.map); }); hud.traverse(o => { if (o.material) add(o.material.map); }); return b; } },
+  photoNotes: () => photoNotes.slice(),
   places: places.map(p => ({ key: p.key, title: p.t, sub: p.s })),
   sizes: sizeGroups.map(g => ({ label: g.k, count: g.n })),
   enter() { const to = new THREE.Vector3(0, 1.6, 5.0), look = new THREE.Vector3(0, 1.45, -2); tweenTo(to, look, 2.4, () => settle(to, look)); },
