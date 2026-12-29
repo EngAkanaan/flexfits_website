@@ -16,6 +16,8 @@ interface StoreScene {
   sizes: { label: string; count: number }[];
   enter(): void; goTo(key: string): void; goToSize(i: number): void;
   step(k: number): void; close(): void; setJoy(x: number, y: number): void; resize(): void; dispose(): void;
+  /** Fill the hand basket with what is in the bag ("productId::size" keys). */
+  setBasket(keys: string[]): void;
 }
 
 interface Store3DPageProps {
@@ -63,6 +65,12 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState<{ places: StoreScene['places']; sizes: StoreScene['sizes'] }>({ places: [], sizes: [] });
 
+  // the basket in your hand always shows what is in the store's bag
+  const cartKeys = useMemo(() => cart.map((c) => `${c.Product_ID}::${c.selectedSize}`), [cart]);
+  const cartKeysRef = useRef<string[]>(cartKeys);
+  cartKeysRef.current = cartKeys;
+  useEffect(() => { sceneRef.current?.setBasket(cartKeys); }, [cartKeys]);
+
   const byId = useMemo(() => new Map(products.map((p) => [p.Product_ID, p])), [products]);
   const sceneProducts = useMemo(
     () => products.map((p) => [p, availableSizes(p)] as const).filter(([, s]) => s.length > 0).map(([p, s]) => toSceneItem(p, s)),
@@ -97,6 +105,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
     }
     sceneRef.current = scene;
     setMenu({ places: scene.places, sizes: scene.sizes });
+    scene.setBasket(cartKeysRef.current);
     const ro = new ResizeObserver(() => scene.resize());
     ro.observe(canvas);
     return () => { ro.disconnect(); scene.dispose(); sceneRef.current = null; };
@@ -117,7 +126,10 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
   const add = async () => {
     if (!product || size == null || adding) return;
     setAdding(true);
-    try { await addToCart(product, size, 1); } finally { setAdding(false); }
+    try {
+      // step back from the wall so you can watch it drop into your basket
+      if (await addToCart(product, size, 1)) sceneRef.current?.close();
+    } finally { setAdding(false); }
   };
 
   // joystick for phones
@@ -177,7 +189,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
         <div className="absolute inset-0 grid place-items-center p-6 text-center text-white" style={{ background: 'linear-gradient(180deg,rgba(32,36,43,.35),rgba(32,36,43,.9))' }}>
           <div className="max-w-md">
             <div className="bg-white rounded-2xl px-5 py-4 inline-block"><img src="/3d/flex-logo.webp" alt="FLEX Outlet, Your Home For Real Brands" className="w-[min(70vw,300px)]" /></div>
-            <p className="mt-4 mb-6 font-medium">Walk into the FLEX store. Shoes come first along both walls, starting with size 36 on the right, then clothes, accessories and socks, with the counter at the back.</p>
+            <p className="mt-4 mb-6 font-medium">Walk into the FLEX store with your basket. Shoes come first along both walls, starting with size 36 on the right, then clothes, accessories and socks, with the counter at the back.</p>
             <button
               onClick={() => { setStarted(true); sceneRef.current?.enter(); }}
               disabled={failed || isLoading || menu.places.length === 0}

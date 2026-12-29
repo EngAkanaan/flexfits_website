@@ -538,7 +538,7 @@ function travelTo(p, look) {
 }
 
 /* focus on one item */
-let cur = null, orbit = 0, elev = 0;
+let cur = null, orbit = 0, elev = 0, lastSeen = null, lastSeenAt = 0;
 function focusPos(it) {
   const n = it.n.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbit);
   const dist = it.d.c === 'Shoes' ? 0.85 : 1.15;
@@ -548,7 +548,7 @@ function focusPos(it) {
   return [p, look];
 }
 function focus(it) {
-  cur = it; orbit = 0; elev = 0;
+  cur = it; orbit = 0; elev = 0; lastSeen = it; lastSeenAt = performance.now();
   const [p, c] = focusPos(it);
   tweenTo(p, c, 0.8, () => { mode = 'focus'; }); on.select && on.select(it); hideHint();
 }
@@ -592,6 +592,10 @@ function pick(cx, cy) {
 }
 function onTap(cx, cy) {
   if (mode !== 'walk' && mode !== 'focus') return;
+  { const r = canvas.getBoundingClientRect(); ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera); rig.updateMatrixWorld(true);
+    // the basket lives in its own scene that follows the camera, so test it there first
+    const b = ray.intersectObjects(hudClick, false)[0]; if (b) { on.counter && on.counter(); return; } }
   const hit = pick(cx, cy); if (!hit) return;
   const o = hit.object, u = o.userData;
   const it = u.item || (u.seq && hit.instanceId != null ? u.seq[hit.instanceId] : null);
@@ -612,6 +616,110 @@ function onBlur() { for (const k in keys) keys[k] = false; }
 addEventListener('keydown', onKeyDown); addEventListener('keyup', onKeyUp); addEventListener('blur', onBlur);
 let hintOff = false;
 function hideHint() { if (!hintOff) { hintOff = true; on.hint && on.hint(); } }
+
+/* ---------- the hand basket you carry ---------- */
+// Drawn in its own pass on top of the room, so it never pokes into a wall.
+const hud = new THREE.Scene();
+hud.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.9));
+const hudSun = new THREE.DirectionalLight(0xffffff, 0.45); hudSun.position.set(1, 2, 1); hud.add(hudSun);
+const rig = new THREE.Group(); hud.add(rig);          // follows the camera
+const basket = new THREE.Group(); rig.add(basket);
+const hudClick = [];
+{
+  const mB = new THREE.MeshLambertMaterial({ color: OR });
+  const mIn = new THREE.MeshLambertMaterial({ color: 0xc23516 });
+  const W = 0.34, D = 0.24, Hb = 0.16, t = 0.012;
+  const add = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); basket.add(o); o.userData.basket = true; hudClick.push(o); return o; };
+  add(W, t, D, mIn, 0, 0, 0);                                   // floor
+  add(W, Hb, t, mB, 0, Hb / 2, D / 2); add(W, Hb, t, mB, 0, Hb / 2, -D / 2);
+  add(t, Hb, D, mB, W / 2, Hb / 2, 0); add(t, Hb, D, mB, -W / 2, Hb / 2, 0);
+  // slots in the sides, like a shop basket
+  const slot = new THREE.MeshBasicMaterial({ color: 0x8f2510 });
+  for (let i = -2; i <= 2; i++) for (const z of [D / 2 + 0.007, -D / 2 - 0.007]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.07), slot); s.position.set(i * 0.06, Hb * 0.55, z); if (z < 0) s.rotation.y = Math.PI; basket.add(s);
+  }
+  // FLEX label on the front
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.035), new THREE.MeshBasicMaterial({ map: textTex([{ t: 'FLEX', f: '800 italic 90px Inter', y: 64, c: '#ffffff' }], 256, 128), transparent: true }));
+  lab.position.set(0, Hb * 0.85, D / 2 + 0.008); basket.add(lab);
+  // two black handles meeting over the middle, and the hand that holds them
+  const mH = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
+  for (const s of [-1, 1]) {
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.008, 8, 24, Math.PI), mH);
+    h.position.set(0, Hb, s * 0.03); basket.add(h);
+  }
+  const skin = new THREE.MeshLambertMaterial({ color: 0xc89474 });
+  const fist = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), skin); fist.scale.set(1.25, 0.9, 1); fist.position.set(0, Hb + 0.14, 0); basket.add(fist);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.12, 14), new THREE.MeshLambertMaterial({ color: 0x23262b }));
+  sleeve.position.set(0.06, Hb + 0.2, 0.0); sleeve.rotation.z = 0.9; basket.add(sleeve);
+  basket.rotation.set(0.5, -0.3, 0);   // tipped toward you so you can see inside
+  basket.scale.setScalar(0.8);
+}
+function placeBasket() {
+  const portrait = innerWidth < innerHeight;
+  basket.position.set(portrait ? 0.2 : 0.4, portrait ? -0.52 : -0.4, -1.0);
+}
+const inBasket = new Map();          // key -> object inside the basket
+const flying = [];                   // items on their way into the basket
+function slotFor(i) {                // spread things over the basket floor, stacking up as it fills
+  const col = i % 3, row = Math.floor(i / 3) % 2, layer = Math.floor(i / 6);
+  return new THREE.Vector3(-0.1 + col * 0.1, 0.03 + layer * 0.035, -0.05 + row * 0.1);
+}
+function tokenFor(it) {              // a small copy of the item to drop in the basket
+  if (it && it.mesh) {
+    const m = new THREE.Mesh(it.mesh.geometry, it.mesh.material);
+    const s = it.d.c === 'Shoes' ? 0.42 : 0.35; m.scale.set(s, s, s); return m;
+  }
+  const c = it ? (col(it.d, 0) || '#9a9a9a') : '#9a9a9a';
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.07), new THREE.MeshLambertMaterial({ color: c }));
+  return m;
+}
+function restInBasket(obj, i) {
+  obj.position.copy(slotFor(i)); obj.position.y += 0.04; obj.rotation.set(-0.35, (i % 3 - 1) * 0.5, 0);
+  if (obj.geometry && obj.geometry.type === 'BoxGeometry') obj.rotation.set(0, (i % 3 - 1) * 0.4, 0);
+  basket.add(obj);
+}
+// keys are "productId::size"; the page passes the store's bag in, so the basket always matches it
+function setBasket(keys) {
+  const want = new Set(keys);
+  for (const [k, o] of inBasket) if (!want.has(k)) { basket.remove(o); inBasket.delete(k); }
+  for (const f of flying.slice()) if (!want.has(f.key)) { scene.remove(f.obj); flying.splice(flying.indexOf(f), 1); }
+  for (const k of keys) {
+    if (inBasket.has(k) || flying.some(f => f.key === k)) continue;
+    const id = k.split('::')[0];
+    const recent = lastSeen && lastSeen.d.id === id && performance.now() - lastSeenAt < 8000;
+    const it = recent ? lastSeen : items.find(x => x.d.id === id);
+    const obj = tokenFor(it);
+    if (recent) {                      // just added from here: let it fly into the basket
+      const from = it.pos.clone(), s1 = obj.scale.x, s0 = it.mesh ? 1 : 1.8;
+      obj.position.copy(from); obj.scale.setScalar(s0);
+      if (it.mesh) obj.quaternion.copy(it.mesh.quaternion);
+      scene.add(obj); flying.push({ key: k, obj, from, t: 0, s0, s1 });
+    } else { inBasket.set(k, obj); restInBasket(obj, inBasket.size - 1); }
+  }
+}
+const tmpV = new THREE.Vector3();
+function updateBasket(dt, t) {
+  rig.position.copy(camera.position); rig.quaternion.copy(camera.quaternion); rig.updateMatrixWorld(true);
+  const walking = mode === 'walk' && (joyV.x || joyV.y || walkTo || keys['w'] || keys['s']);
+  basket.position.y += (walking ? Math.sin(t * 9) * 0.004 : 0);
+  for (const f of flying.slice()) {
+    f.t = Math.min(1, f.t + dt / 0.75);
+    const idx = inBasket.size;
+    const target = basket.localToWorld(slotFor(idx).clone());       // in the hud's space
+    tmpV.copy(target);
+    const k = f.t * f.t * (3 - 2 * f.t);
+    f.obj.position.lerpVectors(f.from, tmpV, k); f.obj.position.y += Math.sin(f.t * Math.PI) * 0.25;
+    f.obj.scale.setScalar(f.s0 + (f.s1 - f.s0) * k);
+    if (f.t >= 1) {
+      scene.remove(f.obj); flying.splice(flying.indexOf(f), 1);
+      f.obj.scale.setScalar(f.s1);
+      inBasket.set(f.key, f.obj); restInBasket(f.obj, inBasket.size - 1);
+      bounce = 1;
+    }
+  }
+  if (bounce > 0) { bounce = Math.max(0, bounce - dt * 3); basket.position.y -= Math.sin(bounce * Math.PI) * 0.02; }
+}
+let bounce = 0;
 
 /* ---------- places, sizes and the public API ---------- */
 const places = [];
@@ -671,7 +779,9 @@ function frame() {
   } else if (mode === 'start') { camera.position.copy(pos); camera.lookAt(0, 2.4, 0); }
   const w = mode === 'start' ? '' : whereAmI(camera.position);
   if (w !== lastWhere) { lastWhere = w; on.where && on.where(w); }
-  renderer.render(scene, camera);
+  placeBasket(); updateBasket(dt, clock.elapsedTime); basket.visible = mode !== 'start';
+  renderer.autoClear = true; renderer.render(scene, camera);
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(hud, camera); renderer.autoClear = true;
   raf = requestAnimationFrame(frame);
 }
 raf = requestAnimationFrame(frame);
@@ -685,6 +795,7 @@ return {
   goToSize(i) { const g = sizeGroups[i]; if (!g) return; const p = g.at.clone().addScaledVector(g.nrm, 2.3); p.y = 1.6; travelTo(p, g.at.clone().setY(1.4)); },
   step(k) { step(k); },
   close() { unfocus(); },
+  setBasket,
   setJoy(x, y) { joyV = { x, y }; if ((x || y) && mode === 'focus') unfocus(); if (x || y) { walkTo = null; hideHint(); } },
   resize,
   dispose() {
