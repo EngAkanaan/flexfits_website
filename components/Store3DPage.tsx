@@ -228,7 +228,10 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
         {selected && product && (
           <>
             <button onClick={() => sceneRef.current?.close()} className="absolute top-2 right-2 w-11 h-11 grid place-items-center rounded-full" aria-label="Close"><X size={20} /></button>
-            <p className="font-extrabold italic text-2xl uppercase leading-tight mr-12">{selected.d.b}</p>
+            <div className="flex items-center gap-3 mr-12">
+              {product.image ? <img src={product.image} alt="" className="w-16 h-16 object-contain rounded-lg bg-gray-50 flex-none" loading="lazy" /> : null}
+              <p className="font-extrabold italic text-2xl uppercase leading-tight">{selected.d.b}</p>
+            </div>
             <p className="text-sm text-gray-500 mt-1 mb-3">{[product.category === 'Shoes' ? (product.gender === 'Unisex' ? 'Kids' : product.gender) : product.category, selected.d.t, selected.d.col.join(' and ')].filter(Boolean).join(' · ')}</p>
             <div className="flex items-end justify-between gap-3 flex-wrap">
               {selected.d.s.length === 1
