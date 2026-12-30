@@ -90,7 +90,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
     let scene: StoreScene;
     try {
       scene = createStore3D({
-        THREE, canvas, products: sceneProducts, logoUrl: '/3d/flex-logo.webp',
+        THREE, canvas, products: sceneProducts, logoUrl: '/3d/flex-logo.webp', logoLightUrl: '/brand/flex-logo-light.webp', posterUrl: '/3d/poster-next-move.webp',
         on: {
           select: (it: SelectedItem | null) => {
             setSelected(it);

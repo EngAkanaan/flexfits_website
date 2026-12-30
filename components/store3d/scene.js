@@ -1,3 +1,5 @@
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { oakCanvas, plasterCanvas, slatCanvas, fabricCanvas, fadeCanvas, scallopCanvas, grassCanvas, leafCanvas } from './look.js';
 /* FLEX 3D store scene. Framework-free: the page passes in three.js, a canvas, the store's products and callbacks.
    Layout (Boss, Dec 29): one long 12 m room; shoes first along both walls, then clothes, accessories, socks;
    counter at the back; shoes start on the right wall by the door with size 36 and run right to left up to 48. */
@@ -36,16 +38,31 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 /* ---------- renderer ---------- */
 // Phones have little memory for WebGL, iPhones above all: keep the drawing buffer small there.
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+// Phones get the same look with cheaper materials: no reflections and no per-pixel lights, the
+// painted light and shadow do the work there. Computers get the full materials.
+function stdMat(o) {
+  if (!PHONE) return new THREE.MeshStandardMaterial(o);
+  const { roughness, metalness, envMapIntensity, flatShading, ...rest } = o || {};
+  return new THREE.MeshLambertMaterial(rest);
+}
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !PHONE, powerPreference: PHONE ? 'low-power' : 'default' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PHONE ? 1.5 : 2));
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); on.lost && on.lost(); });
 renderer.outputEncoding = THREE.sRGBEncoding;
+// filmic tone mapping and a soft studio reflection make surfaces read as real materials
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.82;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x20242b);
+scene.background = new THREE.Color(0x1b1e24);
 const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 90);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.78));
-scene.add(new THREE.AmbientLight(0xffffff, 0.22));
-const sun = new THREE.DirectionalLight(0xffffff, 0.32); sun.position.set(3, 8, 5); scene.add(sun);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const ENV = PHONE ? null : pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose();
+scene.environment = ENV;
+scene.add(new THREE.HemisphereLight(0xfff0e0, 0x4a4a40, PHONE ? 0.95 : 0.42));
+const sun = new THREE.DirectionalLight(0xfff1e0, 0.25); sun.position.set(3, 8, 5); scene.add(sun);
+// warm ceiling lights down the middle of the room (fewer on phones)
+for (const z of (PHONE ? [] : [4.5, 2, -0.5, -3, -5.2])) {
+  const l = new THREE.PointLight(0xffcf9a, PHONE ? 1.0 : 0.7, 7.5, 2); l.position.set(0, H - 0.35, z); scene.add(l);
+}
 const ANISO = Math.min(PHONE ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
 
 /* ---------- textures ---------- */
@@ -177,17 +194,27 @@ function drawPack(c, d, photo) {
 
 /* ---------- materials and helpers ---------- */
 const GRID = gridTex(), GLOW = glowTex();
-const mFloor = new THREE.MeshLambertMaterial({ map: terrazzo() });
-const mWall = new THREE.MeshLambertMaterial({ color: 0xf2f1ed });
-const mCeil = new THREE.MeshLambertMaterial({ color: 0xf7f6f3 });
-const mBlack = new THREE.MeshLambertMaterial({ color: 0x18181a });
-const mWhite = new THREE.MeshLambertMaterial({ color: 0xfafaf8 });
-const mTaupe = new THREE.MeshLambertMaterial({ color: 0x8e8574 });
-const mWood = new THREE.MeshLambertMaterial({ color: 0x6a4a30 });
-const mKraft = new THREE.MeshLambertMaterial({ color: 0xb08a5c });
-const mOr = new THREE.MeshLambertMaterial({ color: OR });
-const mGlass = new THREE.MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
-const mMirror = new THREE.MeshBasicMaterial({ color: 0xd9dde0 });
+const TEX = PHONE ? 512 : 1024;
+const OAK = tex(oakCanvas(TEX), [1, 1]);
+const mFloor = stdMat({ map: tex(grassCanvas(TEX), [1, 1]), roughness: 1, metalness: 0, envMapIntensity: 0.4 });
+const mWall = stdMat({ map: tex(plasterCanvas(512), [3, 1.5]), color: 0xd6d6d3, roughness: 0.95, envMapIntensity: 0.5 });
+const mCeil = stdMat({ color: 0xbdbcb8, roughness: 1, envMapIntensity: 0.4 });
+const mBlack = stdMat({ color: 0x1c1c1e, roughness: 0.38, metalness: 0.65 });
+const mChrome = stdMat({ color: 0xdfe2e6, roughness: 0.18, metalness: 1 });
+const mWhite = stdMat({ color: 0xf6f5f1, roughness: 0.45, metalness: 0 });
+const mTaupe = stdMat({ color: 0x8e8574, roughness: 0.55 });
+const OAK_SMALL = tex(oakCanvas(PHONE ? 256 : 512), [0.6, 0.6]);
+const mWood = stdMat({ map: OAK_SMALL, color: 0xb89676, roughness: 0.5 });
+const mShelf = stdMat({ color: 0x141415, roughness: 0.3, metalness: 0.5 });
+const mSlat = stdMat({ map: tex(slatCanvas(512, true), [1, 1]), roughness: 0.55, envMapIntensity: 0.6 });
+const mBench = stdMat({ color: 0x1f2023, roughness: 0.95, envMapIntensity: 0.3 });
+const mKraft = stdMat({ color: 0xb08a5c, roughness: 0.85 });
+const mOr = stdMat({ color: OR, roughness: 0.4 });
+const mGlass = stdMat({ color: 0xcfdde6, transparent: true, opacity: 0.22, roughness: 0.04, metalness: 0.9, depthWrite: false, side: THREE.DoubleSide });
+const mMirror = stdMat({ color: 0xe4e8eb, roughness: 0.04, metalness: 1 });
+const mLed = new THREE.MeshBasicMaterial({ color: 0xfff0d8, toneMapped: false });
+const FADE = new THREE.CanvasTexture(fadeCanvas()), SCALLOP = new THREE.CanvasTexture(scallopCanvas());
+const FABRIC = tex(fabricCanvas(128, 256));
 const clickable = [];
 const solids = [];                  // collision boxes {x0,x1,z0,z1}
 
@@ -219,18 +246,18 @@ function buildShell() {
   const L = ROOM.zf - ROOM.zb, W = ROOM.x1 - ROOM.x0;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, L), mFloor);
   floor.rotation.x = -Math.PI / 2; floor.userData.floor = true; scene.add(floor); clickable.push(floor);
-  mFloor.map.repeat.set(W / 1.1, L / 1.1);
+  mFloor.map.repeat.set(W / 0.9, L / 0.9);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, L), mCeil); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; scene.add(ceil);
   // street outside
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(40, 14), new THREE.MeshLambertMaterial({ color: 0x3a3c40 }));
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(40, 14), stdMat({ color: 0x3a3c40 }));
   street.rotation.x = -Math.PI / 2; street.position.set(0, -0.01, ROOM.zf + 7); street.userData.floor = true; scene.add(street); clickable.push(street);
-  const walk = new THREE.Mesh(new THREE.PlaneGeometry(40, 2.6), new THREE.MeshLambertMaterial({ color: 0x77777a }));
+  const walk = new THREE.Mesh(new THREE.PlaneGeometry(40, 2.6), stdMat({ color: 0x77777a }));
   walk.rotation.x = -Math.PI / 2; walk.position.set(0, 0.004, ROOM.zf + 1.3); scene.add(walk);
   // side walls and back wall
   wallX(ROOM.x0, ROOM.zb, ROOM.zf); wallX(ROOM.x1, ROOM.zb, ROOM.zf); wallZ(ROOM.zb, ROOM.x0 - 0.1, ROOM.x1 + 0.1);
   // the neighbours' walls either side of the shop front, so the facade reads as a street
-  box(8, H + 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0xcfcac0 }), -7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
-  box(8, H + 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0xcfcac0 }), 7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
+  box(8, H + 1.6, 0.3, stdMat({ color: 0xcfcac0 }), -7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
+  box(8, H + 1.6, 0.3, stdMat({ color: 0xcfcac0 }), 7.1, (H + 1.6) / 2, ROOM.zf + 0.05);
   // front wall: a window each side of the door
   const FZ = ROOM.zf;
   wallZ(FZ, -3.1, -2.6); wallZ(FZ, 2.6, 3.1);
@@ -241,7 +268,7 @@ function buildShell() {
     box(0.08, 2.0, 0.1, mBlack, b === -1.0 ? -1.0 : 1.0, 1.5, FZ);
   }
   wallZ(FZ, -1.0, 1.0, 2.6, H, false);
-  box(6.4, 1.6, 0.3, new THREE.MeshLambertMaterial({ color: 0x2a2b2e }), 0, H + 0.8, FZ + 0.05);
+  box(6.4, 1.6, 0.3, stdMat({ color: 0x2a2b2e }), 0, H + 0.8, FZ + 0.05);
   // lit sign over the door (no phone number or handle)
   box(4.4, 1.3, 0.22, new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, H + 0.8, FZ + 0.25);
   const logoT = new THREE.TextureLoader().load(logoUrl); logoT.encoding = THREE.sRGBEncoding;
@@ -254,17 +281,73 @@ function buildShell() {
     const g = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.5), mGlass);
     g.position.set(s * 0.95, 1.27, FZ - 0.48); g.rotation.y = s * Math.PI / 2.3; scene.add(g);
   }
-  const mat = plane(1.8, 0.75, new THREE.MeshLambertMaterial({ map: textTex([{ t: 'WELCOME TO FLEX', f: '800 italic 70px Inter', y: 128, c: '#ececea' }], 768, 256, '#262626') }), 0, 0.006, FZ - 0.6, 0);
+  const mat = plane(1.8, 0.75, stdMat({ map: textTex([{ t: 'WELCOME TO FLEX', f: '800 italic 70px Inter', y: 128, c: '#ececea' }], 768, 256, '#262626') }), 0, 0.006, FZ - 0.6, 0);
   mat.rotation.x = -Math.PI / 2;
   // big logo on the back wall with orange glows, above the counter
-  const lt = new THREE.TextureLoader().load(logoUrl); lt.encoding = THREE.sRGBEncoding;
-  plane(2.3, 1.1, new THREE.MeshBasicMaterial({ map: lt, transparent: true, alphaTest: 0.02 }), 0, 2.35, ROOM.zb + 0.11, 0);
-  glow(OR, 2.4, -1.8, 2.3, ROOM.zb + 0.115, 0, 0.5); glow(OR, 2.4, 1.8, 2.3, ROOM.zb + 0.115, 0, 0.5);
+  // Boss's "Built for your next move" poster from the real shop, big across the top of the back wall
+  const PW = 3.7, PH = PW * 731 / 1280, PY = H - 0.06 - PH / 2;
+  box(PW + 0.1, PH + 0.1, 0.05, mBlack, 0, PY, ROOM.zb + 0.125);
+  const pt = new THREE.TextureLoader().load(opts.posterUrl || logoUrl); pt.encoding = THREE.sRGBEncoding; pt.anisotropy = ANISO;
+  plane(PW, PH, new THREE.MeshBasicMaterial({ map: pt, toneMapped: false }), 0, PY, ROOM.zb + 0.152, 0);
+  glow(0xffd2a0, 5.2, 0, PY, ROOM.zb + 0.1, 0, 0.3);
   // ceiling spot tracks like the real store
   for (const tz of [4, 1, -2, -5]) {
     box(1.4, 0.05, 0.06, mBlack, 0, H - 0.03, tz);
     for (const o of [-0.5, 0, 0.5]) box(0.09, 0.16, 0.09, mBlack, o, H - 0.13, tz);
   }
+}
+
+
+/* ---------- light and shadow ---------- */
+// Real light is too heavy for phones, so most of it is painted: pools of light under the ceiling
+// spots, washes down the walls, a glow under each shelf, and soft shadow where walls meet the floor.
+function overlay(w, h, map, color, op, add, x, y, z, rx, ry) {
+  const m = new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity: op, depthWrite: false,
+    blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -2 });
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.set(rx || 0, ry || 0, 0, 'YXZ'); scene.add(o); return o;
+}
+function buildLight() {
+  const WARM = 0xffd2a0, L = ROOM.zf - ROOM.zb, W = ROOM.x1 - ROOM.x0, zc = (ROOM.zf + ROOM.zb) / 2;
+  // lit lenses on the ceiling spots, and the pool of light each one throws on the floor
+  const lens = new THREE.MeshBasicMaterial({ color: 0xfff4e2, toneMapped: false });
+  for (const tz of [4, 1, -2, -5]) {
+    for (const o of [-0.5, 0, 0.5]) { const d = new THREE.Mesh(new THREE.CircleGeometry(0.034, 16), lens); d.rotation.x = Math.PI / 2; d.position.set(o, H - 0.215, tz); scene.add(d); }
+    overlay(3.2, 2.4, GLOW, WARM, 0.16, true, 0, 0.006, tz, -Math.PI / 2);
+  }
+  // washes of light down both side walls from above
+  if (!PHONE) for (const [x, ry, out] of [[XR, -Math.PI / 2, -1], [XL, Math.PI / 2, 1]]) {
+    for (let z = ROOM.zf - 0.8; z > ROOM.zb + 0.4; z -= 1.15) {
+      const onPanel = z < PARTS.shoes.z0 && z > PARTS.shoes.z1 ? 0.035 : 0.012;
+      overlay(1.25, 2.6, SCALLOP, WARM, onPanel > 0.02 ? 0.1 : 0.16, true, x + out * onPanel, H - 1.3, z, 0, ry);
+    }
+  }
+  // a warm glow on the slats under every shoe shelf
+  for (const pn of shoePanels) for (const y of ROW_Y) {
+    const o = overlay(pn.len, 0.24, FADE, 0xffc98a, 0.55, true, pn.c.x, y - 0.13, pn.c.z, 0, pn.ry);
+    o.position.addScaledVector(pn.n, 0.012);
+  }
+  // living wall: greenery along the top of both side walls, on a black ledge with an LED line under it
+  const leafT = tex(leafCanvas(PHONE ? 256 : 512), [L / 0.8, 0.5]);
+  const mLeaf = stdMat({ map: leafT, roughness: 0.9, envMapIntensity: 0.4 });
+  for (const [x, ry, out] of [[XR, -Math.PI / 2, -1], [XL, Math.PI / 2, 1]]) {
+    plane(L - 0.3, 0.42, mLeaf, x + out * 0.03, H - 0.22, zc, ry);
+    box(0.14, 0.05, L - 0.3, mBlack, x + out * 0.07, H - 0.45, zc);
+    box(0.012, 0.008, L - 0.3, mLed, x + out * 0.135, H - 0.478, zc);
+    overlay(L - 0.3, 0.6, FADE, 0xffc98a, 0.28, true, x + out * 0.04, H - 0.78, zc, 0, ry);
+  }
+  // soft shadow where the walls meet the floor and the ceiling
+  const dark = 0x1a120c;
+  for (const [x, ry, out] of [[XR, -Math.PI / 2, -1], [XL, Math.PI / 2, 1]]) {
+    overlay(L, 0.5, FADE, dark, 0.32, false, x + out * 0.25, 0.005, zc).rotation.set(-Math.PI / 2, 0, out < 0 ? -Math.PI / 2 : Math.PI / 2, 'XYZ');
+    overlay(L, 0.45, FADE, dark, 0.22, false, x + out * 0.004, 0.225, zc).rotation.set(0, ry, Math.PI, 'YXZ');
+  }
+  overlay(W, 0.5, FADE, dark, 0.3, false, 0, 0.005, ROOM.zb + 0.35, -Math.PI / 2, 0);
+  // contact shadows under the furniture
+  const blob = (w, d, x, z, op) => overlay(w, d, GLOW, 0x000000, op, false, x, 0.004, z, -Math.PI / 2);
+  blob(0.9, 2.2, 0, 2.2, 0.35);                                   // try-on bench
+  blob(2.3, 1.4, -0.2, ROOM.zb + 1.15, 0.4);                      // counter
+  blob(1.6, 2.6, 0, (PARTS.clothes.z0 + PARTS.clothes.z1) / 2, 0.3); // middle rail
+  for (const [x, h] of [[-2.15, 0.35], [-1.45, 0.7], [-2.15, 1.05], [-1.45, 1.4]]) blob(0.95, 0.8, x, ROOM.zf - 0.4, 0.3);
 }
 
 /* ---------- items ---------- */
@@ -553,7 +636,7 @@ function buildShoes(stock) {
         const p = base.clone().addScaledVector(sg.n, 0.11); p.y = y + m.userData.h / 2 + 0.008;
         m.position.copy(p); m.rotation.y = Math.atan2(sg.n.x, sg.n.z); scene.add(m);
         bracketM.push(new THREE.Matrix4().compose(base.clone().addScaledVector(sg.n, 0.065).setY(y - 0.004),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sg.n.x, sg.n.z)), new THREE.Vector3(0.24, 0.01, 0.1)));
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(sg.n.x, sg.n.z)), new THREE.Vector3(0.3, 0.018, 0.13)));
         const it = addItem(d, m, p, sg.n, seq, { area: 'Shoes' }); it.size = g.k;
       });
       cur += COL_W;
@@ -566,18 +649,30 @@ function buildShoes(stock) {
   }
   segs.forEach((sg, i) => {
     const [a, b] = used[i]; if (!(b > a)) return;
-    gridPanel(sg, a - 0.05, b + 0.05, 0.12, 2.68);
+    gridPanel(sg, a - 0.05, b + 0.05, 0.12, 2.68, 'shoes');
     solids.push(sg.n.x < 0 ? { x0: XR - 0.25, x1: XR + 0.1, z0: P.z1, z1: P.z0 } : { x0: XL - 0.1, x1: XL + 0.25, z0: P.z1, z1: P.z0 });
   });
   partSign('SHOES', 4.3);
   // wooden try-on bench in the middle of the shoe part
-  box(0.42, 0.06, 1.5, mWood, 0, 0.46, 2.2, true);
-  for (const dz of [-0.65, 0.65]) box(0.38, 0.43, 0.06, mWood, 0, 0.215, 2.2 + dz);
+  box(0.5, 0.12, 1.6, mBench, 0, 0.44, 2.2, true);
+  for (const dz of [-0.7, 0.7]) for (const dx of [-0.2, 0.2]) box(0.035, 0.38, 0.035, mBlack, dx, 0.19, 2.2 + dz);
 }
-function gridPanel(sg, a, b, y0, y1) {
-  const len = b - a, c = sg.a.clone().addScaledVector(sg.dir, (a + b) / 2).addScaledVector(sg.n, 0.02);
+const shoePanels = [];
+function gridPanel(sg, a, b, y0, y1, kind) {
+  const len = b - a, c = sg.a.clone().addScaledVector(sg.dir, (a + b) / 2).addScaledVector(sg.n, 0.02), ry = Math.atan2(sg.n.x, sg.n.z);
+  if (kind === 'shoes') {
+    // walnut slat wall with a black frame, the shelves sit on it
+    const m = mSlat.clone(); m.map = mSlat.map.clone(); m.map.needsUpdate = true; m.map.repeat.set(len / 0.9, (y1 - y0) / 0.9);
+    const p = plane(len, y1 - y0, m, c.x, (y0 + y1) / 2, c.z, ry);
+    for (const y of [y0 - 0.02, y1 + 0.02]) box(0.03, 0.04, len + 0.04, mBlack, c.x, y, c.z);
+    shoePanels.push({ c, len, ry, n: sg.n.clone(), y0, y1 });
+    return p;
+  }
+  const m = mSlat.clone(); m.map = mSlat.map.clone(); m.map.needsUpdate = true; m.map.repeat.set(len / 0.9, (y1 - y0) / 0.9);
+  plane(len, y1 - y0, m, c.x, (y0 + y1) / 2, c.z, ry);
   const t = GRID.clone(); t.needsUpdate = true; t.repeat.set(len / 0.1, (y1 - y0) / 0.1);
-  plane(len, y1 - y0, new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.3 }), c.x, (y0 + y1) / 2, c.z, Math.atan2(sg.n.x, sg.n.z));
+  const g = plane(len, y1 - y0, new THREE.MeshBasicMaterial({ map: t, color: 0x3a3a3c, transparent: true, opacity: 0.5, alphaTest: 0.3 }), c.x, (y0 + y1) / 2, c.z, ry);
+  g.position.addScaledVector(sg.n, 0.008);
 }
 // a sign hanging across the room marks where each part starts
 function partSign(text, z) {
@@ -590,7 +685,7 @@ function partSign(text, z) {
 // clothes: instanced boxes on rails, one colour each
 const BOXGEO = new THREE.BoxGeometry(1, 1, 1);
 function instanced(list, place, area, hang) {
-  const mesh = new THREE.InstancedMesh(BOXGEO, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
+  const mesh = new THREE.InstancedMesh(BOXGEO, stdMat({ color: 0xffffff }), list.length);
   const seq = [], c = new THREE.Color(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
   list.forEach((d, i) => {
     const { p, s, n, rail } = place(d, i);
@@ -631,7 +726,7 @@ function buildHangers() {
       add(h.x + dx / 2, h.top + dy / 2, h.z, len, 0.014, 0.016, -a, C_TOP);     // right shoulder
     }
   }
-  const mesh = new THREE.InstancedMesh(BOXGEO, new THREE.MeshLambertMaterial({ color: 0xffffff }), parts.length);
+  const mesh = new THREE.InstancedMesh(BOXGEO, stdMat({ color: 0xffffff }), parts.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   parts.forEach((b, i) => {
     q.setFromAxisAngle(zAxis, b.rot); m4.compose(v.set(b.x, b.y, b.z), q, sc.set(b.sx, b.sy, b.sz));
@@ -676,8 +771,8 @@ function buildClothes(stock) {
     return { p: new THREE.Vector3(side * 0.3, 1.55 - HANG_GAP - gh / 2, z), s: new THREE.Vector3(0.42, gh, 0.05), n: new THREE.Vector3(side, 0, 0), rail: 1.55 };
   }, 'Clothes', 'top');
   buildHangers();
-  sign('TOPS', 1.2, 0.3, XR - 0.02, 3.0, (P.z0 + P.z1) / 2, -Math.PI / 2);
-  sign('PANTS', 1.2, 0.3, XL + 0.02, 3.0, (P.z0 + P.z1) / 2, Math.PI / 2);
+  sign('TOPS', 1.0, 0.25, XR - 0.09, 2.8, (P.z0 + P.z1) / 2, -Math.PI / 2);
+  sign('PANTS', 1.0, 0.25, XL + 0.09, 2.8, (P.z0 + P.z1) / 2, Math.PI / 2);
 }
 // socks, underwear and accessories: cards on wire grid on both walls
 function packWalls(list, P, title, area) {
@@ -732,13 +827,20 @@ function buildWindows(stock) {
   }), 'Window');
   solids.push({ x0: 1.0, x1: 2.6, z0: FZ - 0.6, z1: FZ });
 }
-function plant(x, y, z) {
-  box(0.26, 0.28, 0.26, mBlack, x, y + 0.14, z);
-  const leaf = new THREE.MeshLambertMaterial({ color: 0x3f7f3a });
-  for (let i = 0; i < 7; i++) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.16 + Math.random() * 0.06, 10, 8), leaf);
-    s.scale.y = 0.45; s.position.set(x + Math.cos(i) * 0.18, y + 0.42 + Math.random() * 0.35, z + Math.sin(i) * 0.18); scene.add(s);
+const LEAVES = [0x24561f, 0x2f6a27, 0x1b4419, 0x3a7a30].map(c => stdMat({ color: c, roughness: 0.85, flatShading: true, envMapIntensity: 0.25 }));
+const LEAFGEO = new THREE.IcosahedronGeometry(1, 1);
+function plant(x, y, z, k = 1) {
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * k, 0.15 * k, 0.4 * k, 20), mBlack); pot.position.set(x, y + 0.2 * k, z); scene.add(pot);
+  const soil = new THREE.Mesh(new THREE.CircleGeometry(0.19 * k, 16), stdMat({ color: 0x2a1e14, roughness: 1 })); soil.rotation.x = -Math.PI / 2; soil.position.set(x, y + 0.39 * k, z); scene.add(soil);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * k, 0.03 * k, 1.1 * k, 8), stdMat({ color: 0x5a4030, roughness: 0.9 }));
+  trunk.position.set(x, y + 0.95 * k, z); scene.add(trunk);
+  let seed = Math.abs(Math.round(x * 97 + z * 31)) + 1; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 11; i++) {
+    const a = r() * 6.28, rad = (0.1 + r() * 0.26) * k, s = (0.14 + r() * 0.12) * k;
+    const m = new THREE.Mesh(LEAFGEO, LEAVES[i % LEAVES.length]); m.scale.set(s, s * 0.85, s);
+    m.position.set(x + Math.cos(a) * rad, y + (1.35 + r() * 0.55) * k, z + Math.sin(a) * rad); m.rotation.set(r() * 3, r() * 3, 0); scene.add(m);
   }
+  overlay(0.8 * k, 0.8 * k, GLOW, 0x000000, 0.35, false, x, 0.004, z, -Math.PI / 2);
 }
 // taupe counter with a rounded end, in front of the back wall (no stairs)
 let counterMesh = null;
@@ -751,7 +853,7 @@ function buildCounter() {
   counterMesh.userData.counter = true; clickable.push(counterMesh); top.userData.counter = true; clickable.push(top);
   solids.push({ x0: cx + 0.7, x1: cx + 1.2, z0: cz - 0.42, z1: cz + 0.42 });
   box(0.24, 0.26, 0.24, mWhite, cx + 0.45, 1.1, cz - 0.12);
-  const fl = new THREE.MeshLambertMaterial({ color: 0xf8f6ef });
+  const fl = stdMat({ color: 0xf8f6ef });
   for (let i = 0; i < 9; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), fl); s.position.set(cx + 0.45 + Math.cos(i * 2.1) * 0.12, 1.3 + Math.random() * 0.12, cz - 0.12 + Math.sin(i * 2.1) * 0.12); scene.add(s); }
   for (const dx of [-0.5, -0.25]) box(0.22, 0.3, 0.12, mKraft, cx + dx, 1.12, cz - 0.12);
   plane(0.14, 0.08, new THREE.MeshBasicMaterial({ map: textTex([{ t: 'FLEX', f: '800 italic 90px Inter', y: 64 }], 256, 128, '#ffffff') }), cx - 0.5, 1.14, cz - 0.055, 0);
@@ -887,15 +989,15 @@ function hideHint() { if (!hintOff) { hintOff = true; on.hint && on.hint(); } }
 
 /* ---------- the hand basket you carry ---------- */
 // Drawn in its own pass on top of the room, so it never pokes into a wall.
-const hud = new THREE.Scene();
+const hud = new THREE.Scene(); hud.environment = ENV;
 hud.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.9));
 const hudSun = new THREE.DirectionalLight(0xffffff, 0.45); hudSun.position.set(1, 2, 1); hud.add(hudSun);
 const rig = new THREE.Group(); hud.add(rig);          // follows the camera
 const basket = new THREE.Group(); rig.add(basket);
 const hudClick = [];
 {
-  const mB = new THREE.MeshLambertMaterial({ color: OR });
-  const mIn = new THREE.MeshLambertMaterial({ color: 0xc23516 });
+  const mB = stdMat({ color: OR, roughness: 0.5, envMapIntensity: 0.25 });
+  const mIn = stdMat({ color: 0xc23516, roughness: 0.6, envMapIntensity: 0.25 });
   const W = 0.34, D = 0.24, Hb = 0.16, t = 0.012;
   const add = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); basket.add(o); o.userData.basket = true; hudClick.push(o); return o; };
   add(W, t, D, mIn, 0, 0, 0);                                   // floor
@@ -910,14 +1012,14 @@ const hudClick = [];
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.035), new THREE.MeshBasicMaterial({ map: textTex([{ t: 'FLEX', f: '800 italic 90px Inter', y: 64, c: '#ffffff' }], 256, 128), transparent: true }));
   lab.position.set(0, Hb * 0.85, D / 2 + 0.008); basket.add(lab);
   // two black handles meeting over the middle, and the hand that holds them
-  const mH = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
+  const mH = stdMat({ color: 0x1b1b1b });
   for (const s of [-1, 1]) {
     const h = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.008, 8, 24, Math.PI), mH);
     h.position.set(0, Hb, s * 0.03); basket.add(h);
   }
-  const skin = new THREE.MeshLambertMaterial({ color: 0xc89474 });
+  const skin = stdMat({ color: 0xc89474 });
   const fist = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), skin); fist.scale.set(1.25, 0.9, 1); fist.position.set(0, Hb + 0.14, 0); basket.add(fist);
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.12, 14), new THREE.MeshLambertMaterial({ color: 0x23262b }));
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.12, 14), stdMat({ color: 0x23262b }));
   sleeve.position.set(0.06, Hb + 0.2, 0.0); sleeve.rotation.z = 0.9; basket.add(sleeve);
   basket.rotation.set(0.5, -0.3, 0);   // tipped toward you so you can see inside
   basket.scale.setScalar(0.8);
@@ -938,7 +1040,7 @@ function tokenFor(it) {              // a small copy of the item to drop in the 
     const s = it.d.c === 'Shoes' ? 0.42 : 0.35; m.scale.set(s, s, s); return m;
   }
   const c = it ? (col(it.d, 0) || '#9a9a9a') : '#9a9a9a';
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.07), new THREE.MeshLambertMaterial({ color: c }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.07), stdMat({ color: c }));
   return m;
 }
 function restInBasket(obj, i) {
@@ -1007,10 +1109,22 @@ const stock = products;
 buildShell();
 buildShoes(stock); buildClothes(stock); buildPacks(stock); buildWindows(stock); buildCounter();
 {
-  const br = new THREE.InstancedMesh(BOXGEO, mBlack, bracketM.length);
+  const br = new THREE.InstancedMesh(BOXGEO, mShelf, bracketM.length);
   bracketM.forEach((m, i) => br.setMatrixAt(i, m)); br.instanceMatrix.needsUpdate = true; scene.add(br);
+  // a thin LED line under the front edge of every shelf
+  const led = new THREE.InstancedMesh(BOXGEO, mLed, bracketM.length), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), off = new THREE.Vector3();
+  bracketM.forEach((m, i) => {
+    m.decompose(p, q, sc); off.set(0, -0.011, 0.055).applyQuaternion(q);
+    led.setMatrixAt(i, new THREE.Matrix4().compose(p.clone().add(off), q, new THREE.Vector3(0.28, 0.004, 0.008)));
+  });
+  led.instanceMatrix.needsUpdate = true; scene.add(led);
 }
+buildLight();
+plant(1.7, 0, ROOM.zb + 0.5, 1.1); plant(-1.55, 0, ROOM.zf + 0.8, 1.2); plant(1.55, 0, ROOM.zf + 0.8, 1.2);
 buildPlaces();
+// photos, signs and labels keep their true colours; only the room gets the filmic look
+scene.traverse(o => { const m = o.material; if (m && m.isMeshBasicMaterial && m.blending !== THREE.AdditiveBlending) m.toneMapped = false; });
+hud.traverse(o => { if (o.material) o.material.toneMapped = false; });
 Promise.resolve().then(() => Promise.resolve()).then(startPhotos);
 
 /* ---------- loop ---------- */
