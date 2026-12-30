@@ -305,6 +305,7 @@ function cutOut(img, id, type, kind) {
   const bg = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
   // a clean white studio background: only near-white counts as background, so a white sole stays
   const tight = !alreadyCut && br > 240 && bgc > 240 && bb > 240 && near / border.length > 0.9;
+  const lum = i => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3, bgLum = (br + bgc + bb) / 3;
   const isBgSeed = i => alreadyCut ? px[i * 4 + 3] < 30 : dm(i) < (tight ? 34 : 60);
   for (const i of border) if (!bg[i] && isBgSeed(i)) { bg[i] = 1; q[qt++] = i; }
   while (qh < qt) {
@@ -312,7 +313,8 @@ function cutOut(img, id, type, kind) {
     const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
     for (const j of nb) {
       if (j < 0 || bg[j]) continue;
-      const ok = alreadyCut ? px[j * 4 + 3] < 30 : (cd(i, j) < 16 && dm(j) < (tight ? 34 : 150));
+      // a part clearly brighter than the background (a white sole on a grey backdrop) is shoe, not background
+      const ok = alreadyCut ? px[j * 4 + 3] < 30 : (cd(i, j) < 16 && dm(j) < (tight ? 34 : 150) && lum(j) - bgLum < 14);
       if (ok) { bg[j] = 1; q[qt++] = j; }
     }
   }
@@ -331,6 +333,32 @@ function cutOut(img, id, type, kind) {
   let best = 1; for (let l = 2; l <= L; l++) if (areas[l] > areas[best]) best = l;
   if (!L || areas[best] < N * 0.02) { photoNotes.push([id, 'no shoe found, drawn shoe shown']); c.width = c.height = 0; return { drop: true }; }
   const keep = new Uint8Array(N); for (let i = 0; i < N; i++) keep[i] = lab[i] === best ? 1 : 0;
+  // a sole as pale as the backdrop can be eaten away, leaving the outsole as a loose strip under the shoe:
+  // take back pieces that sit right under or over the shoe, then fill the gap between them column by column
+  {
+    const bx = new Int32Array((L + 1) * 4); for (let l = 1; l <= L; l++) { bx[l * 4] = W; bx[l * 4 + 1] = -1; bx[l * 4 + 2] = H; bx[l * 4 + 3] = -1; }
+    for (let i = 0; i < N; i++) { const l = lab[i]; if (!l) continue; const x = i % W, y = (i / W) | 0, o = l * 4; if (x < bx[o]) bx[o] = x; if (x > bx[o + 1]) bx[o + 1] = x; if (y < bx[o + 2]) bx[o + 2] = y; if (y > bx[o + 3]) bx[o + 3] = y; }
+    const m = best * 4, mh = bx[m + 3] - bx[m + 2] + 1, mw = bx[m + 1] - bx[m] + 1;
+    const join = new Uint8Array(L + 1); join[best] = 1;
+    for (let l = 1; l <= L; l++) {
+      if (l === best || areas[l] < N * 0.003) continue;
+      const o = l * 4, w = bx[o + 1] - bx[o] + 1;
+      const overlap = Math.min(bx[o + 1], bx[m + 1]) - Math.max(bx[o], bx[m]) + 1;
+      const gap = Math.max(bx[o + 2] - bx[m + 3], bx[m + 2] - bx[o + 3]);
+      if (overlap > 0.6 * w && w < 1.2 * mw && gap < 0.22 * mh && bx[o + 2] >= bx[m + 2]) { join[l] = 1; areas[l] = 0; }
+    }
+    for (let i = 0; i < N; i++) if (join[lab[i]] && lab[i]) keep[i] = 1;
+    let fy0 = H, fy1 = -1; for (let i = 0; i < N; i++) if (keep[i]) { const y = (i / W) | 0; if (y < fy0) fy0 = y; if (y > fy1) fy1 = y; }
+    const maxRun = 0.45 * (fy1 - fy0 + 1);
+    for (let x = 0; x < W; x++) {
+      let last = -1;
+      for (let y = 0; y < H; y++) {
+        if (!keep[y * W + x]) continue;
+        if (last >= 0 && y - last > 1 && y - last - 1 < maxRun) for (let k = last + 1; k < y; k++) keep[k * W + x] = 1;
+        last = y;
+      }
+    }
+  }
   const box = () => { let x0 = W, x1 = -1, y0 = H, y1 = -1; for (let i = 0; i < N; i++) if (keep[i]) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, x1, y0, y1]; };
   let [x0, x1, y0, y1] = box();
   let split = false;

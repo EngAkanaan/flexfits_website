@@ -909,6 +909,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const syncFromUrl = () => {
       const nextRoute = routeFromPathname(window.location.pathname);
+      if (viewRef.current === 'product' && nextRoute.view !== 'product') returnToSavedScroll(nextRoute.view);
       setView(nextRoute.view);
       setSelectedProductId(nextRoute.productId);
     };
@@ -1270,7 +1271,47 @@ const App: React.FC = () => {
     return () => { alive = false; };
   }, [view]);
 
+  // Back from a product returns the shopper to the exact spot they left on the page they came from.
+  const scrollMemoryRef = useRef<Record<string, number>>({});
+  const pendingScrollRef = useRef<number | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const returnToSavedScroll = (target: View) => {
+    const y = scrollMemoryRef.current[target];
+    pendingScrollRef.current = typeof y === 'number' ? y : 0;
+  };
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  }, []);
+  useEffect(() => {
+    if (view === 'product' || pendingScrollRef.current === null) return;
+    const y = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    // the page fills in over a moment (sections, photos), so keep placing it until it holds
+    let stopped = false, frames = 0, steady = 0;
+    const stop = () => { stopped = true; };
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('touchstart', stop, { passive: true });
+    window.addEventListener('keydown', stop);
+    const step = () => {
+      if (stopped) return done();
+      window.scrollTo(0, y);
+      steady = Math.abs(window.scrollY - y) < 2 ? steady + 1 : 0;
+      if (steady >= 20 || ++frames > 150) return done();
+      requestAnimationFrame(step);
+    };
+    const done = () => {
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('keydown', stop);
+    };
+    window.scrollTo(0, y);
+    requestAnimationFrame(step);
+    return () => { stopped = true; done(); };
+  }, [view]);
+
   const openProductPage = (product: Product) => {
+    if (view !== 'product') scrollMemoryRef.current[view] = window.scrollY;
     // Remember where the shopper came from (home, shop, ...) so the product page's Back
     // button returns them there instead of always landing on the shop grid. Opening a
     // product from within another product page (e.g. a "related" list) keeps the original
@@ -1979,7 +2020,7 @@ const App: React.FC = () => {
           <div className="max-w-7xl mx-auto px-4 py-10 md:py-14 animate-fade-in-up">
             <button
               type="button"
-              onClick={() => { setView(productPageReturnView); setSelectedProductId(null); window.scrollTo(0, 0); }}
+              onClick={() => { returnToSavedScroll(productPageReturnView); setView(productPageReturnView); setSelectedProductId(null); }}
               className="sticky top-20 md:top-24 z-30 inline-flex items-center gap-2 mb-6 px-4 py-2.5 rounded-full bg-white border border-gray-200 shadow-lg font-black uppercase tracking-widest text-[10px] text-gray-700 hover:border-black hover:text-black hover:-translate-x-0.5 transition-all"
             >
               <ArrowLeft size={14} /> Back
@@ -1993,7 +2034,7 @@ const App: React.FC = () => {
               <div className="bg-white rounded-3xl border border-dashed border-gray-200 p-10 text-center">
                 <h2 className="text-xl font-black uppercase italic tracking-tighter text-black mb-2">Product not found</h2>
                 <p className="text-gray-500 font-semibold text-sm mb-6">The product may have been removed or the link is invalid.</p>
-                <button onClick={() => { setView(productPageReturnView); setSelectedProductId(null); window.scrollTo(0, 0); }} className="bg-black text-white px-6 py-3 rounded-full font-black uppercase tracking-widest text-xs">Back to Shop</button>
+                <button onClick={() => { returnToSavedScroll(productPageReturnView); setView(productPageReturnView); setSelectedProductId(null); }} className="bg-black text-white px-6 py-3 rounded-full font-black uppercase tracking-widest text-xs">Back to Shop</button>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-8 lg:gap-12">
