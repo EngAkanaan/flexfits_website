@@ -10,6 +10,7 @@ import { supabase } from './services/supabase';
 import AnnouncementBar from './components/AnnouncementBar';
 import HeroBannerSlider from './components/HeroBannerSlider';
 import HomepageSections from './components/HomepageSections';
+import LandingPage from './components/landing/LandingPage';
 import TurnstileWidget, { isTurnstileEnabled } from './components/TurnstileWidget';
 import { AdminMfaChallenge, AdminMfaSettings, adminNeedsMfaChallenge } from './components/AdminMfa';
 import EditThemePanel from './components/EditThemePanel';
@@ -1925,14 +1926,17 @@ const App: React.FC = () => {
               <MessageCircle size={26} />
             </a>
 
-            <HeroBannerSlider setView={setView} />
-
-            <HomepageSections
-              products={products}
-              setView={setView}
-              openProduct={openProductPage}
-              setSelectedBrands={setSelectedBrands}
-              setShowOnSaleOnly={setShowOnSaleOnly}
+            {/* Dec 30: new first page (white, floating cut-out shoes, clothes rail, shop grid).
+                The banner slider and homepage sections are kept in the code but not shown. */}
+            <LandingPage
+              products={products.filter((p) => isProductVisibleToCustomer(p) && isProductPurchasableForCustomer(p))}
+              cart={cart}
+              availableSizes={(p) => (Array.isArray(p.sizes) && p.sizes.length ? p.sizes : (p.sizeStock || []).map((e) => e.size)).filter((s) => getSizeStock(p, s) > 0)}
+              addToCart={addToCart}
+              onOpenBag={() => setView('cart')}
+              onOpenProduct={openProductPage}
+              onOpen3D={() => setView('3d')}
+              onShop={(category) => { setFilterCategory((category as Category) || 'All'); setView('shop'); window.scrollTo(0, 0); }}
             />
 
             <div className="bg-white py-20 border-y-4 border-gray-50">
