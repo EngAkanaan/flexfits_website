@@ -22,6 +22,8 @@ const BRAND_LOGO_SRC = '/flex-logo.JPG';
 // The new FLEX Outlet logo, with no background: dark letters for light bars, light letters for dark ones.
 const BRAND_LOGO_ON_LIGHT = '/brand/flex-logo-dark.webp';
 const BRAND_LOGO_ON_DARK = '/brand/flex-logo-light.webp';
+// Footer logo: the red X and OUTLET recoloured to the store's orange (#F97316). To go back, point this at flex-logo-light.webp.
+const FOOTER_LOGO = '/brand/flex-logo-light-orange.webp';
 const GENDER_OPTIONS: ProductGender[] = ['Men', 'Women', 'Unisex'];
 const NUMERIC_SIZE_FILTER_OPTIONS = Array.from({ length: 16 }, (_, i) => String(35 + i));
 const CLOTHING_SIZE_FILTER_OPTIONS = ['S', 'M', 'L', 'XL'];
@@ -600,9 +602,9 @@ function buildEditableSizeStock(product: Product): ProductSizeStock[] {
   }));
 }
 
-const FlexLogo = ({ className = "h-12", onDark = false }: { className?: string; onDark?: boolean }) => (
+const FlexLogo = ({ className = "h-12", onDark = false, src }: { className?: string; onDark?: boolean; src?: string }) => (
   <img
-    src={onDark ? BRAND_LOGO_ON_DARK : BRAND_LOGO_ON_LIGHT}
+    src={src || (onDark ? BRAND_LOGO_ON_DARK : BRAND_LOGO_ON_LIGHT)}
     alt="FLEX Outlet"
     className={`${className} w-auto object-contain`}
   />
@@ -1819,7 +1821,7 @@ const App: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
           <div className="space-y-4">
             <div onClick={() => {setView('home'); window.scrollTo(0,0);}} className="cursor-pointer group">
-              <FlexLogo onDark className="h-14 group-hover:scale-110 transition-transform" />
+              <FlexLogo onDark src={FOOTER_LOGO} className="h-14 group-hover:scale-110 transition-transform" />
             </div>
             <p className="text-gray-500 text-xs font-medium leading-relaxed max-w-sm italic">
               Premium apparel and curated footwear for those who demand uncompromising originality. Every item in our catalog is 100% verified authentic. Trusted across Lebanon.
@@ -1919,7 +1921,7 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-gray-50 selection:bg-orange-500 selection:text-white">
       {view !== 'admin' && <AnnouncementBar />}
-      <nav className="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
+      <nav className="flex-glass-header sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16 md:h-[72px]">
             <div className="flex items-center gap-6">
@@ -1933,7 +1935,7 @@ const App: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-4">
-              <div className="hidden md:flex items-center bg-gray-100 rounded-full px-3 py-1.5">
+              <div className="flex-glass-field hidden md:flex items-center rounded-full px-3 py-1.5">
                 <Search size={14} className="text-gray-400" />
                 <input
                   type="text" placeholder="Search curated goods..." className="bg-transparent border-none focus:ring-0 text-sm ml-2 w-32 md:w-44"
@@ -1952,7 +1954,7 @@ const App: React.FC = () => {
             </div>
           </div>
           <div className="md:hidden pb-3">
-            <div className="flex items-center bg-gray-100 rounded-full px-3 py-2">
+            <div className="flex-glass-field flex items-center rounded-full px-3 py-2">
               <Search size={14} className="text-gray-400" />
               <input
                 type="text"

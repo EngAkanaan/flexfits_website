@@ -25,6 +25,27 @@
         .orange-gradient {
             background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
         }
+        /* Liquid glass header: the page shows through, blurred, as it scrolls under it */
+        .flex-glass-header {
+            background: rgba(255, 255, 255, 0.94);
+            border-bottom: 1px solid rgba(17, 24, 39, 0.08);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        .flex-glass-field { background: #f3f4f6; }
+        @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+            .flex-glass-header {
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.52) 100%);
+                -webkit-backdrop-filter: blur(22px) saturate(185%);
+                backdrop-filter: blur(22px) saturate(185%);
+                border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 8px 24px -12px rgba(17, 24, 39, 0.25);
+            }
+            .flex-glass-field {
+                background: rgba(255, 255, 255, 0.55);
+                border: 1px solid rgba(255, 255, 255, 0.85);
+                box-shadow: inset 0 1px 2px rgba(17, 24, 39, 0.06);
+            }
+        }
     </style>
 </head>
 <body class="bg-gray-50 text-gray-900">
