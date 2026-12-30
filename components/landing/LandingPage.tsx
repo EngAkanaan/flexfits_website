@@ -245,6 +245,26 @@ function Hero({ shoes, ready, onPick, onOpen3D, onShop }: {
   );
 }
 
+/* ---------- a hanger: shoulders for tops, a clip bar for pants ---------- */
+function Hanger({ pants }: { pants: boolean }) {
+  return (
+    <svg aria-hidden viewBox="0 0 160 60" className="relative z-10 w-[86%] h-auto overflow-visible">
+      {/* hook, curled over the rail */}
+      <path d="M80 36 V22 C80 15 90 15 90 9 C90 3 85 0 80 0 C75 0 71 3 71 8" fill="none" stroke="#b8bcc2" strokeWidth="3.5" strokeLinecap="round" />
+      {pants ? (
+        <g>
+          <path d="M80 34 L80 42" stroke="#2a2a2a" strokeWidth="4" />
+          <path d="M14 44 H146" stroke="#2a2a2a" strokeWidth="6" strokeLinecap="round" />
+          <rect x="28" y="44" width="11" height="15" rx="2" fill="#2a2a2a" />
+          <rect x="121" y="44" width="11" height="15" rx="2" fill="#2a2a2a" />
+        </g>
+      ) : (
+        <path d="M80 34 L10 52 Q3 55 8 58 L152 58 Q157 55 150 52 Z" fill="none" stroke="#9a7650" strokeWidth="5" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
 /* ---------- clothes on a rail ---------- */
 function Rail({ items, onPick, onShop }: { items: Product[]; onPick: (p: Product) => void; onShop: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -264,15 +284,13 @@ function Rail({ items, onPick, onShop }: { items: Product[]; onPick: (p: Product
         </div>
       </div>
       <div className="relative mt-8">
-        <div aria-hidden className="absolute left-0 right-0 top-[14px] h-[6px] bg-gradient-to-b from-gray-300 via-gray-400 to-gray-500 shadow-[0_2px_3px_rgba(0,0,0,0.15)]" />
+        <div aria-hidden className="absolute left-0 right-0 top-[5px] h-[7px] rounded-full bg-gradient-to-b from-gray-200 via-gray-400 to-gray-600 shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
         <div ref={ref} className="relative flex gap-3 md:gap-5 overflow-x-auto snap-x snap-mandatory px-5 md:px-10 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {items.map((p) => (
             <button key={p.Product_ID} onClick={() => onPick(p)} aria-label={`View ${p.brandName} ${titleOf(p)}`}
               className="group snap-start shrink-0 w-[42vw] sm:w-[30vw] md:w-[200px] text-left flex flex-col items-center">
-              <svg aria-hidden viewBox="0 0 40 34" className="w-10 h-8 text-gray-500 -mb-1">
-                <path d="M20 2a5 5 0 0 1 5 5c0 2.5-2 3.6-3.6 4.6L20 13v3M20 16 3 30h34L20 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <div className="w-full aspect-[3/4] origin-top transition-transform duration-300 group-hover:-rotate-2 group-active:rotate-2">
+              <Hanger pants={cat(p) === 'pants'} />
+              <div className="w-full aspect-[3/4] -mt-2 origin-top transition-transform duration-300 group-hover:-rotate-2 group-active:rotate-2">
                 <CutPhoto p={p} kind="pack" className="w-full h-full" />
               </div>
               <p className="mt-3 w-full text-[11px] font-extrabold uppercase tracking-widest text-gray-500 truncate">{p.brandName}</p>

@@ -561,11 +561,12 @@ function partSign(text, z) {
 
 // clothes: instanced boxes on rails, one colour each
 const BOXGEO = new THREE.BoxGeometry(1, 1, 1);
-function instanced(list, place, area) {
+function instanced(list, place, area, hang) {
   const mesh = new THREE.InstancedMesh(BOXGEO, new THREE.MeshLambertMaterial({ color: 0xffffff }), list.length);
   const seq = [], c = new THREE.Color(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
   list.forEach((d, i) => {
-    const { p, s, n } = place(d, i);
+    const { p, s, n, rail } = place(d, i);
+    if (hang && rail) HANG.push({ x: p.x, z: p.z, top: p.y + s.y / 2, rail, w: s.x, kind: hang });
     m4.compose(p, q, s); mesh.setMatrixAt(i, m4);
     c.set(col(d, 0) || '#9a9a9a'); mesh.setColorAt(i, c);
     addItem(d, null, p, n, seq, { area });
@@ -578,8 +579,41 @@ function garmentSize(d) {
   const t = d.t.toLowerCase();
   if (t.includes('set')) return 0.82; if (t.includes('jacket') || t.includes('gillet') || t.includes('hoodie')) return 0.72; return 0.64;
 }
+// every top and every pair of pants hangs on its own hanger (Boss, Dec 30):
+// tops on a shoulder hanger, pants on a straight hanger with two clips, each with a hook over the rail
+const HANG = [];
+const HANG_GAP = 0.11;                // rail to the top of the garment
+function buildHangers() {
+  if (!HANG.length) return;
+  const parts = [];
+  const C_TOP = new THREE.Color(0x9a7650), C_PANTS = new THREE.Color(0x2a2a2a), C_HOOK = new THREE.Color(0xb8bcc2);
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const add = (x, y, z, sx, sy, sz, rot, color) => parts.push({ x, y, z, sx, sy, sz, rot, color });
+  for (const h of HANG) {
+    const apex = h.top + 0.04;
+    add(h.x, (h.rail + apex) / 2, h.z, 0.007, h.rail - apex + 0.01, 0.007, 0, C_HOOK);      // hook
+    add(h.x, h.rail + 0.012, h.z, 0.022, 0.007, 0.007, 0, C_HOOK);                           // its curl over the rail
+    if (h.kind === 'pants') {
+      const w = h.w * 0.92;
+      add(h.x, h.top + 0.03, h.z, w, 0.014, 0.014, 0, C_PANTS);
+      for (const k of [-0.4, 0.4]) add(h.x + k * h.w, h.top + 0.005, h.z, 0.022, 0.045, 0.02, 0, C_PANTS);
+    } else {
+      const dx = h.w * 0.47, dy = apex - h.top, len = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      add(h.x - dx / 2, h.top + dy / 2, h.z, len, 0.014, 0.016, a, C_TOP);      // left shoulder
+      add(h.x + dx / 2, h.top + dy / 2, h.z, len, 0.014, 0.016, -a, C_TOP);     // right shoulder
+    }
+  }
+  const mesh = new THREE.InstancedMesh(BOXGEO, new THREE.MeshLambertMaterial({ color: 0xffffff }), parts.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  parts.forEach((b, i) => {
+    q.setFromAxisAngle(zAxis, b.rot); m4.compose(v.set(b.x, b.y, b.z), q, sc.set(b.sx, b.sy, b.sz));
+    mesh.setMatrixAt(i, m4); mesh.setColorAt(i, b.color);
+  });
+  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  scene.add(mesh);
+}
 // a wall rail along z at x (out from the wall by `out`), garments hanging edge-on
-function wallRails(list, x, nx, z0, z1, h, depth, area) {
+function wallRails(list, x, nx, z0, z1, h, depth, area, hang) {
   const half = Math.ceil(list.length / 2), rails = [2.65, 1.5];
   for (const y of rails) {
     box(0.03, 0.03, Math.abs(z1 - z0) + 0.2, mBlack, x + nx * 0.3, y, (z0 + z1) / 2);
@@ -588,9 +622,9 @@ function wallRails(list, x, nx, z0, z1, h, depth, area) {
   solids.push({ x0: Math.min(x, x + nx * 0.62), x1: Math.max(x, x + nx * 0.62), z0: Math.min(z0, z1) - 0.1, z1: Math.max(z0, z1) + 0.1 });
   return instanced(list, (d, i) => {
     const up = i < half, k = up ? i : i - half, n = up ? half : list.length - half;
-    const z = z0 + (k + 0.5) * (z1 - z0) / n, gh = h(d), y = rails[up ? 0 : 1] - 0.06 - gh / 2;
-    return { p: new THREE.Vector3(x + nx * 0.3, y, z), s: new THREE.Vector3(depth, gh, 0.05), n: new THREE.Vector3(nx, 0, 0) };
-  }, area);
+    const rail = rails[up ? 0 : 1], z = z0 + (k + 0.5) * (z1 - z0) / n, gh = h(d), y = rail - HANG_GAP - gh / 2;
+    return { p: new THREE.Vector3(x + nx * 0.3, y, z), s: new THREE.Vector3(depth, gh, 0.05), n: new THREE.Vector3(nx, 0, 0), rail };
+  }, area, hang);
 }
 function buildClothes(stock) {
   const P = PARTS.clothes;
@@ -601,8 +635,8 @@ function buildClothes(stock) {
   partSign('CLOTHES', P.z0 - 0.05);
   // right wall: jackets, gilets, hoodies and t-shirts; left wall: pants
   runs.clothes = [];
-  const a = wallRails(day, XR, -1, P.z0 - 0.1, P.z1 + 0.1, garmentSize, 0.5, 'Clothes');
-  const b = wallRails(pants, XL, 1, P.z1 + 0.1, P.z0 - 0.1, () => 0.94, 0.38, 'Clothes');
+  const a = wallRails(day, XR, -1, P.z0 - 0.1, P.z1 + 0.1, garmentSize, 0.5, 'Clothes', 'top');
+  const b = wallRails(pants, XL, 1, P.z1 + 0.1, P.z0 - 0.1, () => 0.94, 0.38, 'Clothes', 'pants');
   // pyjamas on a free-standing double rail in the middle
   const zc0 = P.z0 - 0.4, zc1 = P.z1 + 0.4, half = Math.ceil(pj.length / 2);
   for (const z of [zc0 + 0.1, zc1 - 0.1]) { box(0.8, 0.03, 0.03, mBlack, 0, 1.55, z); box(0.03, 1.55, 0.03, mBlack, 0, 0.78, z); box(0.8, 0.03, 0.4, mBlack, 0, 0.015, z); }
@@ -611,8 +645,9 @@ function buildClothes(stock) {
   instanced(pj, (d, i) => {
     const side = i < half ? 1 : -1, k = i < half ? i : i - half, n = i < half ? half : pj.length - half;
     const z = zc0 - (k + 0.5) * (zc0 - zc1) / n, gh = garmentSize(d);
-    return { p: new THREE.Vector3(side * 0.3, 1.55 - 0.06 - gh / 2, z), s: new THREE.Vector3(0.42, gh, 0.05), n: new THREE.Vector3(side, 0, 0) };
-  }, 'Clothes');
+    return { p: new THREE.Vector3(side * 0.3, 1.55 - HANG_GAP - gh / 2, z), s: new THREE.Vector3(0.42, gh, 0.05), n: new THREE.Vector3(side, 0, 0), rail: 1.55 };
+  }, 'Clothes', 'top');
+  buildHangers();
   sign('TOPS', 1.2, 0.3, XR - 0.02, 3.0, (P.z0 + P.z1) / 2, -Math.PI / 2);
   sign('PANTS', 1.2, 0.3, XL + 0.02, 3.0, (P.z0 + P.z1) / 2, Math.PI / 2);
 }
