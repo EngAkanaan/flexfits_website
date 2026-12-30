@@ -2,6 +2,7 @@
 // This will replace localStorage with real database calls
 
 import { supabase } from './supabase';
+import { applyProductPhotoOverrides } from './productPhotos';
 import { Product, ProductGender, ProductSizeStock, Order, DeliverySettings, FinancialMetric, FinancialTotals, StockReservation, Announcement, HeroSlide, HomepageSectionSetting, Tag } from '../types';
 
 const ADMIN_NOTIFICATION_EMAIL = 'flexfitslebanon@gmail.com';
@@ -1155,7 +1156,7 @@ function normalizeSizeStockFromRow(p: any): ProductSizeStock[] {
 
 function mapProductRowToAppProduct(p: any): Product {
   const colors = normalizeColorsFromRow(p);
-  const images = normalizeImageListFromRow(p);
+  const images = applyProductPhotoOverrides(p.Product_ID, normalizeImageListFromRow(p));
   const sizeStock = normalizeSizeStockFromRow(p);
   const stockTotalFromColumns = Math.max(0, toNumberOrNull(p.Stock ?? p.stock ?? p.initial_stock) ?? 0);
   const sizeSummary = getSizeStockSummary(sizeStock);

@@ -303,14 +303,16 @@ function cutOut(img, id, type, kind) {
   // 2. grow the background in from the edges: small steps between neighbours, so soft
   //    gradients and light shadows go too, but the shoe's outline stops it
   const bg = new Uint8Array(N), q = new Int32Array(N); let qh = 0, qt = 0;
-  const isBgSeed = i => alreadyCut ? px[i * 4 + 3] < 30 : dm(i) < 60;
+  // a clean white studio background: only near-white counts as background, so a white sole stays
+  const tight = !alreadyCut && br > 240 && bgc > 240 && bb > 240 && near / border.length > 0.9;
+  const isBgSeed = i => alreadyCut ? px[i * 4 + 3] < 30 : dm(i) < (tight ? 34 : 60);
   for (const i of border) if (!bg[i] && isBgSeed(i)) { bg[i] = 1; q[qt++] = i; }
   while (qh < qt) {
     const i = q[qh++], x = i % W, y = (i / W) | 0;
     const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
     for (const j of nb) {
       if (j < 0 || bg[j]) continue;
-      const ok = alreadyCut ? px[j * 4 + 3] < 30 : (cd(i, j) < 16 && dm(j) < 150);
+      const ok = alreadyCut ? px[j * 4 + 3] < 30 : (cd(i, j) < 16 && dm(j) < (tight ? 34 : 150));
       if (ok) { bg[j] = 1; q[qt++] = j; }
     }
   }
@@ -424,6 +426,12 @@ function pumpPhotos() {
       if (disposed) return done(null);
       let r;
       try { r = cutOut(img, job.id, job.type, job.kind); } catch (e) { r = null; }
+      if (job.kind === 'pack' && (!r || r.drop)) {
+        // packs sit on a card, so a photo that could not be cut out (white socks on white) is shown whole
+        const last = photoNotes[photoNotes.length - 1];
+        if (last && last[0] === job.id) photoNotes.pop();
+        r = { c: cnv(2, 2)[0] };
+      }
       if (!r || r.drop) return done(null);   // keeps the drawn shoe
       if (!r.cut) {                    // not cleaned: still shrink it before it reaches the GPU
         const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1, k = Math.min(1, PHOTO_MAX / Math.max(iw, ih));
