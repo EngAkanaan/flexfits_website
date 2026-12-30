@@ -1066,8 +1066,9 @@ const App: React.FC = () => {
   }, [products, deferredSearchQuery, filterCategory, maxPrice, selectedSizeFilters, selectedGenders, selectedColorFilters, selectedBrands, hideSoldOutItems, showOnSaleOnly]);
 
   const activeProduct = useMemo(
-    () => products.find((product) => product.Product_ID === selectedProductId) || null,
-    [products, selectedProductId]
+    // a discontinued product stays out of reach for shoppers, even by a direct link
+    () => products.find((product) => product.Product_ID === selectedProductId && (isAdmin || isProductVisibleToCustomer(product))) || null,
+    [products, selectedProductId, isAdmin]
   );
   const activeProductImages = activeProduct ? getProductImages(activeProduct) : [];
   const [productDetailSelectedSize, setProductDetailSelectedSize] = useState('');
