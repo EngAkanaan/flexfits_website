@@ -1844,6 +1844,7 @@ const App: React.FC = () => {
               <div className="space-y-2">
                 <button onClick={() => {setView('cart'); window.scrollTo(0,0);}} className="block text-xs text-gray-400 hover:text-orange-600 transition-all uppercase font-black italic tracking-tighter hover:translate-x-2">Bag</button>
                 <button onClick={() => {setFilterCategory('All'); setView('shop'); window.scrollTo(0,0);}} className="block text-xs text-gray-400 hover:text-orange-600 transition-all uppercase font-black italic tracking-tighter hover:translate-x-2">Full Collection</button>
+                <button onClick={() => {setView('3d'); window.scrollTo(0,0);}} className="block text-xs text-gray-400 hover:text-orange-600 transition-all uppercase font-black italic tracking-tighter hover:translate-x-2">3D Store</button>
               </div>
             </div>
           </div>
@@ -1852,6 +1853,9 @@ const App: React.FC = () => {
             <div className="space-y-3">
               <a href="https://www.instagram.com/flexfits.lb?igsh=enR0eHhuOWdxMWdx" target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
                 INSTAGRAM <div className="p-2 bg-white/5 group-hover:bg-orange-600 rounded-xl transition-all"><ExternalLink size={18} className="text-orange-600 group-hover:text-white" /></div>
+              </a>
+              <a href="https://www.tiktok.com/@flexfits.lb" target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
+                TIKTOK <div className="p-2 bg-white/5 group-hover:bg-orange-600 rounded-xl transition-all"><ExternalLink size={18} className="text-orange-600 group-hover:text-white" /></div>
               </a>
               <a href="https://t.me/flexfitsbot" target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
                 TELEGRAM BOT <div className="p-2 bg-white/5 group-hover:bg-orange-600 rounded-xl transition-all"><ExternalLink size={18} className="text-orange-600 group-hover:text-white" /></div>
@@ -1997,24 +2001,6 @@ const App: React.FC = () => {
               onShopBrand={(brand) => { setSelectedBrands([brand]); setFilterCategory('All'); setView('shop'); window.scrollTo(0, 0); }}
             />
 
-            <div className="bg-white py-20 border-y-4 border-gray-50">
-              <div className="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-16">
-                 <div className="group space-y-6">
-                   <div className="w-16 h-16 bg-orange-50 rounded-2xl flex items-center justify-center text-orange-600 group-hover:scale-110 group-hover:rotate-6 transition-all shadow-xl shadow-orange-100/50">
-                     <CheckCircle size={32} />
-                   </div>
-                   <h3 className="text-2xl font-black uppercase italic tracking-tighter text-black">Zero Compromise Authenticity</h3>
-                   <p className="text-gray-400 text-sm font-medium leading-relaxed max-w-lg italic">Every asset in our catalog is verified through a rigorous dual-phase authentication process. We deal exclusively in originals. No fakes. No copies. No exceptions.</p>
-                 </div>
-                 <div className="group space-y-6">
-                   <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 group-hover:scale-110 group-hover:-rotate-6 transition-all shadow-xl shadow-blue-100/50">
-                     <Truck size={32} />
-                   </div>
-                   <h3 className="text-2xl font-black uppercase italic tracking-tighter text-black">Professional Distribution</h3>
-                   <p className="text-gray-400 text-sm font-medium leading-relaxed max-w-lg italic">Our logistics network is optimized for the Lebanese terrain. We ensure your premium gear arrives in perfect condition, from the heart of Beirut to the furthest village.</p>
-                 </div>
-              </div>
-            </div>
           </div>
         )}
         
