@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { Category, Product, ProductGender, ProductSizeStock, Order, CartItem, DeliverySettings, FinancialMetric, FinancialTotals, View, Tag } from './types';
 import { INITIAL_PRODUCTS, LEBANON_LOCATIONS, SIZE_OPTIONS } from './constants';
 import { getProductRecommendation } from './services/gemini';
-import { getProducts, saveProduct, deleteProduct, getOrders, saveOrder, updateOrderStatus, deleteOrder, recalculateFinancialMetrics, getFinancialDashboardTotals, reserveCartLine, releaseCartLineReservation, cleanupExpiredReservations, extendExpiredReservation, getProductColorTokens, uploadProductImagesToStorage, normalizeOrderStatus, getTags, generateOrderId, getDeliverySettings, saveDeliverySettings, computeDeliveryFee, DEFAULT_DELIVERY_SETTINGS, adminRemoveOrderItem, adminSetOrderDeliveryFee, getCurrentUserIsAdmin, getReservationSessionId } from './services/database';
+import { getProducts, saveProduct, deleteProduct, getOrders, saveOrder, updateOrderStatus, deleteOrder, recalculateFinancialMetrics, getFinancialDashboardTotals, reserveCartLine, releaseCartLineReservation, cleanupExpiredReservations, extendExpiredReservation, getProductColorTokens, uploadProductImagesToStorage, normalizeOrderStatus, getTags, generateOrderId, getDeliverySettings, saveDeliverySettings, computeDeliveryFee, DEFAULT_DELIVERY_SETTINGS, adminRemoveOrderItem, adminSetOrderDeliveryFee, getCurrentUserIsAdmin, getReservationSessionId, getHomepageSectionSettings } from './services/database';
 import { supabase } from './services/supabase';
 import AnnouncementBar from './components/AnnouncementBar';
 import HeroBannerSlider from './components/HeroBannerSlider';
@@ -620,6 +620,8 @@ const App: React.FC = () => {
   const [deliverySettings, setDeliverySettings] = useState<DeliverySettings>(DEFAULT_DELIVERY_SETTINGS);
   const [cart, setCart] = useState<CartItem[]>(() => getInitialCartState());
   const [isAdmin, setIsAdmin] = useState(false);
+  // first-page sections set in Admin > Edit Theme (null until loaded, [] when none or on error)
+  const [landingSections, setLandingSections] = useState<import('./types').HomepageSectionSetting[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [filterCategory, setFilterCategory] = useState<Category | 'All'>('All');
@@ -1258,6 +1260,15 @@ const App: React.FC = () => {
     }));
     return true;
   };
+
+  useEffect(() => {
+    if (view !== 'home') return;
+    let alive = true;
+    getHomepageSectionSettings()
+      .then((rows) => { if (alive) setLandingSections(rows.filter((r) => r.isVisible)); })
+      .catch(() => { if (alive) setLandingSections([]); });
+    return () => { alive = false; };
+  }, [view]);
 
   const openProductPage = (product: Product) => {
     // Remember where the shopper came from (home, shop, ...) so the product page's Back
@@ -1938,6 +1949,9 @@ const App: React.FC = () => {
               onOpenProduct={openProductPage}
               onOpen3D={() => setView('3d')}
               onShop={(category) => { setFilterCategory((category as Category) || 'All'); setView('shop'); window.scrollTo(0, 0); }}
+              sections={landingSections}
+              renderBanner={() => <HeroBannerSlider setView={setView} />}
+              onShopBrand={(brand) => { setSelectedBrands([brand]); setFilterCategory('All'); setView('shop'); window.scrollTo(0, 0); }}
             />
 
             <div className="bg-white py-20 border-y-4 border-gray-50">

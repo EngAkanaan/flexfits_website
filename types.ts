@@ -145,6 +145,8 @@ export interface HomepageSectionSetting {
   sortOrder: number;
   /** When set, this section shows every product carrying this tag instead of its built-in sectionKey behavior. */
   tagId?: string | null;
+  /** Extra options for first-page sections (landing_*): source, category, filters, how many. */
+  settings?: Record<string, any>;
   createdAt?: string;
   updatedAt?: string;
 }

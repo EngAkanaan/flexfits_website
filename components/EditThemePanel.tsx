@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import PageBuilder from './landing/PageBuilder';
 import { ArrowUp, ArrowDown, Trash2, Plus, Image as ImageIcon, Eye, EyeOff, Upload } from 'lucide-react';
 import { Announcement, HeroSlide, HomepageSectionSetting, Tag } from '../types';
 import {
@@ -586,6 +587,8 @@ function HeroBannerManager() {
 
 // ==================== HOMEPAGE SECTIONS MANAGER ====================
 
+// Older editor, replaced by PageBuilder on Dec 30 (kept for reference).
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function HomepageSectionsManager() {
   const [items, setItems] = useState<HomepageSectionSetting[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -818,11 +821,11 @@ export default function EditThemePanel() {
       <div>
         <p className="text-[10px] font-bold uppercase text-gray-500 mb-1">Admin Dashboard</p>
         <h2 className="text-lg font-black uppercase text-gray-900">Edit Theme</h2>
-        <p className="text-xs text-gray-500 font-medium mt-1">Manage the announcement bar, hero banner slideshow, and homepage sections shown to customers. Changes save to the database and persist after refresh.</p>
+        <p className="text-xs text-gray-500 font-medium mt-1">Change the line at the very top (announcement bar), your banner pictures, and the sections of the first page: show or hide them, change their order and words, and choose which tags or categories they show. Changes go live as soon as you save.</p>
       </div>
       <AnnouncementManager />
       <HeroBannerManager />
-      <HomepageSectionsManager />
+      <PageBuilder />
     </div>
   );
 }

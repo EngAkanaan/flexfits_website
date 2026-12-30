@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, ShoppingBag, X, Box } from 'lucide-react';
-import type { CartItem, Product } from '../../types';
+import type { CartItem, HomepageSectionSetting, Product } from '../../types';
+import { DEFAULT_LANDING, GRID_FILTERS, pickProducts, sectionKind, sectionSource } from './sections';
 import { getCutout, useCutout } from './useCutout';
 
 /* FLEX first page (Dec 30 idea from Boss): a clean white page. Big product name on one side,
@@ -16,6 +17,11 @@ interface LandingPageProps {
   onOpenProduct: (product: Product) => void;
   onOpen3D: () => void;
   onShop: (category?: string) => void;
+  /** Sections set in Admin > Edit Theme, in order. Empty or missing: the standard first page. */
+  sections?: HomepageSectionSetting[] | null;
+  /** Draws the banner slideshow section (the store's own component). */
+  renderBanner?: () => React.ReactNode;
+  onShopBrand?: (brand: string) => void;
 }
 
 const COLORS: Record<string, string> = {
@@ -155,8 +161,8 @@ const SLOTS: Record<string, { x: number; y: number; s: number; o: number; z: num
   '3': { x: 98, y: 2, s: 0.18, o: 0, z: 1 },
 };
 
-function Hero({ shoes, ready, onPick, onOpen3D, onShop }: {
-  shoes: Product[]; ready: boolean; onPick: (p: Product) => void; onOpen3D: () => void; onShop: () => void;
+function Hero({ shoes, ready, onPick, onOpen3D, onShop, label }: {
+  shoes: Product[]; ready: boolean; onPick: (p: Product) => void; onOpen3D: () => void; onShop: () => void; label: string;
 }) {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -178,7 +184,7 @@ function Hero({ shoes, ready, onPick, onOpen3D, onShop }: {
       <div aria-hidden className="pointer-events-none select-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-black italic uppercase tracking-tighter leading-none text-[38vw] md:text-[22vw] text-gray-100">FLEX</div>
       <div className="relative max-w-7xl mx-auto px-5 md:px-10 pt-8 md:pt-0 md:min-h-[78vh] grid md:grid-cols-[0.9fr_1.4fr] items-center">
         <div className="relative z-10 md:py-24">
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">Fresh on the wall</p>
+          {label && <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">{label}</p>}
           <div className="mt-3 min-h-[6.5rem] md:min-h-[12rem]" aria-live="polite">
             {cur ? (
               <div key={cur.Product_ID} className="flex-landing-rise">
@@ -266,7 +272,7 @@ function Hanger({ pants }: { pants: boolean }) {
 }
 
 /* ---------- clothes on a rail ---------- */
-function Rail({ items, onPick, onShop }: { items: Product[]; onPick: (p: Product) => void; onShop: () => void }) {
+function Rail({ items, onPick, onShop, title, kicker }: { items: Product[]; onPick: (p: Product) => void; onShop: () => void; title: string; kicker?: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const scroll = (k: number) => ref.current?.scrollBy({ left: k * ref.current.clientWidth * 0.7, behavior: 'smooth' });
   if (!items.length) return null;
@@ -274,13 +280,13 @@ function Rail({ items, onPick, onShop }: { items: Product[]; onPick: (p: Product
     <section className="bg-white py-14 md:py-20 border-t border-gray-100" aria-label="Clothes on the rail">
       <div className="max-w-7xl mx-auto px-5 md:px-10 flex items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">Clothes</p>
-          <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">Hanging now</h2>
+          {kicker && <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">{kicker}</p>}
+          <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">{title}</h2>
         </div>
         <div className="flex gap-2">
           <button onClick={() => scroll(-1)} aria-label="Scroll clothes left" className="hidden md:grid w-11 h-11 rounded-full border border-gray-200 place-items-center"><ChevronLeft size={18} /></button>
           <button onClick={() => scroll(1)} aria-label="Scroll clothes right" className="hidden md:grid w-11 h-11 rounded-full border border-gray-200 place-items-center"><ChevronRight size={18} /></button>
-          <button onClick={onShop} className="h-11 px-4 rounded-full border border-black text-xs font-extrabold uppercase tracking-wider">All clothes</button>
+          <button onClick={onShop} className="h-11 px-4 rounded-full border border-black text-xs font-extrabold uppercase tracking-wider">See all</button>
         </div>
       </div>
       <div className="relative mt-8">
@@ -314,17 +320,17 @@ const FILTERS: { key: string; label: string; test: (p: Product) => boolean }[] =
   { key: 'socks', label: 'Socks', test: (p) => cat(p) === 'socks' },
 ];
 
-function Grid({ products, onPick, onShop }: { products: Product[]; onPick: (p: Product) => void; onShop: () => void }) {
+function Grid({ products, onPick, onShop, title, kicker, filters }: { products: Product[]; onPick: (p: Product) => void; onShop: () => void; title: string; kicker?: string | null; filters?: string[] }) {
   const [filter, setFilter] = useState('all');
   const [count, setCount] = useState(16);
   const list = useMemo(() => products.filter(FILTERS.find((f) => f.key === filter)!.test), [products, filter]);
   return (
     <section className="bg-white py-14 md:py-20 border-t border-gray-100" aria-label="The FLEX shop">
       <div className="max-w-7xl mx-auto px-5 md:px-10">
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">Everything in store</p>
-        <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">Shop FLEX</h2>
+        {kicker && <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">{kicker}</p>}
+        <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">{title}</h2>
         <div className="mt-6 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-5 px-5">
-          {FILTERS.filter((f) => f.key === 'all' || products.some(f.test)).map((f) => (
+          {FILTERS.filter((f) => f.key === 'all' || ((!filters || filters.some((x) => x.toLowerCase() === f.key)) && products.some(f.test))).map((f) => (
             <button key={f.key} onClick={() => { setFilter(f.key); setCount(16); }} aria-pressed={filter === f.key}
               className={`shrink-0 h-10 px-4 rounded-full text-xs font-extrabold uppercase tracking-wider border ${filter === f.key ? 'bg-black text-white border-black' : 'bg-white text-black border-gray-300'}`}>
               {f.label}
@@ -355,14 +361,14 @@ function Grid({ products, onPick, onShop }: { products: Product[]; onPick: (p: P
 }
 
 /* ---------- 3D store call-out ---------- */
-function ThreeDBand({ onOpen3D }: { onOpen3D: () => void }) {
+function ThreeDBand({ onOpen3D, title, text }: { onOpen3D: () => void; title: string; text?: string | null }) {
   return (
     <section className="bg-black text-white">
       <button onClick={onOpen3D} className="w-full max-w-7xl mx-auto px-5 md:px-10 py-10 md:py-14 flex flex-col md:flex-row md:items-center justify-between gap-4 text-left">
         <div>
           <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-500">New</p>
-          <p className="mt-1 text-2xl md:text-4xl font-black uppercase tracking-tight">Walk through the FLEX store in 3D</p>
-          <p className="mt-2 text-sm text-gray-400">Shoes by size on the walls, clothes on the rails, and a basket in your hand.</p>
+          <p className="mt-1 text-2xl md:text-4xl font-black uppercase tracking-tight">{title}</p>
+          {text && <p className="mt-2 text-sm text-gray-400">{text}</p>}
         </div>
         <span className="shrink-0 h-12 px-6 rounded-full bg-orange-600 text-white text-sm font-extrabold uppercase tracking-wider flex items-center gap-2 self-start md:self-auto"><Box size={16} /> Enter the 3D store</span>
       </button>
@@ -383,44 +389,123 @@ const STYLE = `
 @media (prefers-reduced-motion: reduce) { .flex-landing-float, .flex-landing-shadow, .flex-landing-rise, .flex-landing-fade { animation: none } }
 `;
 
-const HERO_MAX = 7;
+/* ---------- a row of products (tag, category, new in, best sellers, on sale) ---------- */
+function ProductRow({ items, onPick, onShop, title, kicker }: { items: Product[]; onPick: (p: Product) => void; onShop: () => void; title: string; kicker?: string | null }) {
+  if (!items.length) return null;
+  return (
+    <section className="bg-white py-12 md:py-16 border-t border-gray-100" aria-label={title}>
+      <div className="max-w-7xl mx-auto px-5 md:px-10 flex items-end justify-between gap-4">
+        <div>
+          {kicker && <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">{kicker}</p>}
+          <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">{title}</h2>
+        </div>
+        <button onClick={onShop} className="h-11 px-4 rounded-full border border-black text-xs font-extrabold uppercase tracking-wider shrink-0">See all</button>
+      </div>
+      <div className="mt-8 flex gap-4 md:gap-6 overflow-x-auto snap-x px-5 md:px-10 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {items.map((p) => (
+          <button key={p.Product_ID} onClick={() => onPick(p)} className="group snap-start shrink-0 w-[44vw] sm:w-[30vw] md:w-[230px] text-left" aria-label={`View ${p.brandName} ${titleOf(p)}`}>
+            <div className="aspect-square bg-white flex items-center justify-center p-3 transition-transform duration-300 group-hover:-translate-y-1">
+              <img src={photoOf(p)} alt="" loading="lazy" draggable={false} className="max-w-full max-h-full object-contain mix-blend-multiply" />
+            </div>
+            <p className="mt-3 text-[11px] font-extrabold uppercase tracking-widest text-gray-500 truncate">{p.brandName}</p>
+            <p className="text-sm font-black uppercase text-black truncate">{titleOf(p)}</p>
+            <p className="text-sm font-bold text-black">{money(p.price)}</p>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
-export default function LandingPage({ products, cart, availableSizes, addToCart, onOpenBag, onOpenProduct, onOpen3D, onShop }: LandingPageProps) {
-  const withPhotos = useMemo(() => products.filter(hasPhoto), [products]);
-  // shoes for the floating line: newest first, sale items first, and only photos that cut out cleanly
-  const candidates = useMemo(() => withPhotos.filter(isShoe)
-    .sort((a, b) => Number(!!b.onSale) - Number(!!a.onSale) || newest(a, b)).slice(0, 18), [withPhotos]);
-  const [heroIds, setHeroIds] = useState<string[]>([]);
-  const [heroReady, setHeroReady] = useState(false);
+/* ---------- brand buttons ---------- */
+function Brands({ products, title, kicker, onShopBrand }: { products: Product[]; title: string; kicker?: string | null; onShopBrand?: (b: string) => void }) {
+  const brands = Array.from(new Set(products.map((p) => String(p.brandName || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  if (!brands.length) return null;
+  return (
+    <section className="bg-white py-12 md:py-16 border-t border-gray-100" aria-label={title}>
+      <div className="max-w-7xl mx-auto px-5 md:px-10">
+        {kicker && <p className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-orange-600">{kicker}</p>}
+        <h2 className="mt-1 text-3xl md:text-5xl font-black uppercase tracking-tight text-black">{title}</h2>
+        <div className="mt-6 flex flex-wrap gap-2">
+          {brands.map((b) => (
+            <button key={b} onClick={() => onShopBrand?.(b)} className="h-11 px-5 rounded-full border border-gray-300 hover:border-black text-sm font-black uppercase tracking-wide">{b}</button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- floating shoes, with its own pick of cut-outs ---------- */
+function HeroSection({ section, withPhotos, onPick, onOpen3D, onShop }: {
+  section: HomepageSectionSetting; withPhotos: Product[]; onPick: (p: Product) => void; onOpen3D: () => void; onShop: () => void;
+}) {
+  const max = Math.max(2, Math.min(12, Number(section.settings?.count) || 7));
+  const src = sectionSource(section);
+  // shoes by default; a tag or a category can bring in anything
+  const candidates = useMemo(() => {
+    const pool = src === 'tag' || src === 'category' ? withPhotos : withPhotos.filter(isShoe);
+    if (src === 'newest') return [...pool].sort((a, b) => Number(!!b.onSale) - Number(!!a.onSale) || newest(a, b)).slice(0, Math.ceil(max * 2.6));
+    return pickProducts({ ...section, settings: { ...(section.settings || {}), count: max * 3 } }, pool);
+  }, [withPhotos, section, src, max]);
+  const [ids, setIds] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let alive = true;
-    setHeroIds([]); setHeroReady(false);
+    setIds([]); setReady(false);
     const ok: string[] = [];
     (async () => {
       for (const p of candidates) {
-        if (!alive || ok.length >= HERO_MAX) break;
-        const r = await getCutout(photoOf(p), 'shoe', p.Product_ID, String(p.type || ''), 'large');
+        if (!alive || ok.length >= max) break;
+        const r = await getCutout(photoOf(p), isShoe(p) ? 'shoe' : 'pack', p.Product_ID, String(p.type || ''), 'large');
         if (!alive) return;
-        if (r) { ok.push(p.Product_ID); setHeroIds([...ok]); }
+        if (r) { ok.push(p.Product_ID); setIds([...ok]); }
       }
-      if (alive) setHeroReady(true);
+      if (alive) setReady(true);
     })();
     return () => { alive = false; };
-  }, [candidates]);
-  const heroShoes = useMemo(() => heroIds.map((id) => candidates.find((p) => p.Product_ID === id)).filter(Boolean) as Product[], [heroIds, candidates]);
-  const rail = useMemo(() => withPhotos.filter(isCloth).sort(newest).slice(0, 16), [withPhotos]);
+  }, [candidates, max]);
+  const shoes = useMemo(() => ids.map((id) => candidates.find((p) => p.Product_ID === id)).filter(Boolean) as Product[], [ids, candidates]);
+  return <Hero shoes={shoes} ready={ready || shoes.length > 0} onPick={onPick} onOpen3D={onOpen3D} onShop={onShop} label={section.title} />;
+}
+
+export default function LandingPage({ products, cart, availableSizes, addToCart, onOpenBag, onOpenProduct, onOpen3D, onShop, sections, renderBanner, onShopBrand }: LandingPageProps) {
+  const withPhotos = useMemo(() => products.filter(hasPhoto), [products]);
+  const list = useMemo(() => {
+    const rows = (sections || []).filter((s) => s.isVisible && sectionKind(s) !== 'unknown');
+    return (rows.length ? rows : DEFAULT_LANDING).slice().sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [sections]);
 
   const [picked, setPicked] = useState<Product | null>(null);
   const bagCount = cart.reduce((a, b) => a + b.quantity, 0);
   const pickedLive = picked ? products.find((p) => p.Product_ID === picked.Product_ID) || picked : null;
+  const shopFor = (s: HomepageSectionSetting) => () => {
+    const cats = s.settings?.categories;
+    onShop(Array.isArray(cats) && cats.length === 1 ? cats[0] : undefined);
+  };
 
   return (
     <div className="bg-white">
       <style>{STYLE}</style>
-      <Hero shoes={heroShoes} ready={heroReady || heroShoes.length > 0} onPick={setPicked} onOpen3D={onOpen3D} onShop={() => onShop()} />
-      <Rail items={rail} onPick={setPicked} onShop={() => onShop('Tops')} />
-      <ThreeDBand onOpen3D={onOpen3D} />
-      <Grid products={withPhotos} onPick={setPicked} onShop={() => onShop()} />
+      {list.map((s, i) => {
+        const kind = sectionKind(s);
+        const k = `${kind}-${i}`;
+        if (kind === 'hero') return <HeroSection key={k} section={s} withPhotos={withPhotos} onPick={setPicked} onOpen3D={onOpen3D} onShop={() => onShop()} />;
+        if (kind === 'rail') {
+          const tagged = sectionSource(s) === 'tag';
+          const items = pickProducts(s, tagged ? withPhotos : withPhotos.filter(isCloth), tagged ? [] : ['Tops', 'Pants']);
+          return <Rail key={k} items={items} onPick={setPicked} onShop={shopFor(s)} title={s.title} kicker={s.subtitle} />;
+        }
+        if (kind === 'threeD') return <ThreeDBand key={k} onOpen3D={onOpen3D} title={s.title} text={s.subtitle} />;
+        if (kind === 'grid') {
+          const filters = Array.isArray(s.settings?.filters) && s.settings!.filters.length ? s.settings!.filters : GRID_FILTERS;
+          return <Grid key={k} products={withPhotos} onPick={setPicked} onShop={() => onShop()} title={s.title} kicker={s.subtitle} filters={filters} />;
+        }
+        if (kind === 'banner') return renderBanner ? <React.Fragment key={k}>{renderBanner()}</React.Fragment> : null;
+        if (kind === 'brands') return <Brands key={k} products={withPhotos} title={s.title} kicker={s.subtitle} onShopBrand={onShopBrand} />;
+        if (kind === 'products') return <ProductRow key={k} items={pickProducts(s, withPhotos)} onPick={setPicked} onShop={shopFor(s)} title={s.title} kicker={s.subtitle} />;
+        return null;
+      })}
       {pickedLive && (
         <QuickView p={pickedLive} sizes={availableSizes(pickedLive)} bagCount={bagCount}
           onClose={() => setPicked(null)} addToCart={addToCart} onOpenProduct={onOpenProduct} onOpenBag={() => { setPicked(null); onOpenBag(); }} />

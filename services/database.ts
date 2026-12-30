@@ -2734,12 +2734,17 @@ const LOCAL_HERO_SLIDES_KEY = 'flex_hero_slides';
 const LOCAL_HOMEPAGE_SECTIONS_KEY = 'flex_homepage_sections';
 
 const DEFAULT_HOMEPAGE_SECTIONS: HomepageSectionSetting[] = [
-  { id: 'featured_products', sectionKey: 'featured_products', title: 'Featured Products', subtitle: 'Hand-picked gear from the current catalog', isVisible: true, sortOrder: 0 },
-  { id: 'new_arrivals', sectionKey: 'new_arrivals', title: 'New Arrivals', subtitle: 'The latest additions to Flex Fits', isVisible: true, sortOrder: 1 },
-  { id: 'best_sellers', sectionKey: 'best_sellers', title: 'Best Sellers', subtitle: 'Customer favorites', isVisible: true, sortOrder: 2 },
-  { id: 'sale_collection', sectionKey: 'sale_collection', title: 'Sale Collection', subtitle: 'Limited-time discounted gear', isVisible: true, sortOrder: 3 },
-  { id: 'brand_highlights', sectionKey: 'brand_highlights', title: 'Brand Highlights', subtitle: 'Shop by your favorite brand', isVisible: false, sortOrder: 4 },
+  { id: 'landing_hero', sectionKey: 'landing_hero', title: 'Fresh on the wall', subtitle: null, isVisible: true, sortOrder: 0, settings: { source: 'newest', count: 7 } },
+  { id: 'landing_rail', sectionKey: 'landing_rail', title: 'Hanging now', subtitle: 'Clothes', isVisible: true, sortOrder: 1, settings: { categories: ['Tops', 'Pants'], count: 16 } },
+  { id: 'landing_3d', sectionKey: 'landing_3d', title: 'Walk through the FLEX store in 3D', subtitle: 'Shoes by size on the walls, clothes on the rails, and a basket in your hand.', isVisible: true, sortOrder: 2, settings: {} },
+  { id: 'landing_grid', sectionKey: 'landing_grid', title: 'Shop FLEX', subtitle: 'Everything in store', isVisible: true, sortOrder: 3, settings: { filters: ['Shoes', 'Clothes', 'Accessories', 'Underwear', 'Socks'] } },
+  { id: 'featured_products', sectionKey: 'featured_products', title: 'Featured Products', subtitle: 'Hand-picked gear from the current catalog', isVisible: false, sortOrder: 10 },
+  { id: 'new_arrivals', sectionKey: 'new_arrivals', title: 'New Arrivals', subtitle: 'The latest additions to Flex Fits', isVisible: false, sortOrder: 11 },
+  { id: 'best_sellers', sectionKey: 'best_sellers', title: 'Best Sellers', subtitle: 'Customer favorites', isVisible: false, sortOrder: 12 },
+  { id: 'sale_collection', sectionKey: 'sale_collection', title: 'Sale Collection', subtitle: 'Limited-time discounted gear', isVisible: false, sortOrder: 13 },
+  { id: 'brand_highlights', sectionKey: 'brand_highlights', title: 'Brand Highlights', subtitle: 'Shop by your favorite brand', isVisible: false, sortOrder: 14 },
 ];
+export { DEFAULT_HOMEPAGE_SECTIONS };
 
 function readLocalJsonArray<T>(key: string): T[] {
   try {
@@ -2803,6 +2808,7 @@ function rowToHomepageSectionSetting(row: any): HomepageSectionSetting {
     tagId: row.tag_id ?? row.tagId ?? null,
     createdAt: row.created_at ?? row.createdAt,
     updatedAt: row.updated_at ?? row.updatedAt,
+    settings: row.settings && typeof row.settings === 'object' ? row.settings : {},
   };
 }
 
@@ -3099,7 +3105,7 @@ export async function getVisibleHomepageSectionSettings(): Promise<HomepageSecti
   return all.filter((s) => s.isVisible);
 }
 
-export async function updateHomepageSectionSetting(id: string, patch: Partial<Pick<HomepageSectionSetting, 'title' | 'subtitle' | 'isVisible' | 'sortOrder' | 'tagId'>>): Promise<void> {
+export async function updateHomepageSectionSetting(id: string, patch: Partial<Pick<HomepageSectionSetting, 'title' | 'subtitle' | 'isVisible' | 'sortOrder' | 'tagId' | 'settings'>>): Promise<void> {
   if (patch.title !== undefined && !String(patch.title || '').trim()) {
     throw new Error('Section title is required.');
   }
@@ -3114,6 +3120,7 @@ export async function updateHomepageSectionSetting(id: string, patch: Partial<Pi
       ...(patch.isVisible !== undefined ? { isVisible: patch.isVisible } : {}),
       ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
       ...(patch.tagId !== undefined ? { tagId: patch.tagId } : {}),
+      ...(patch.settings !== undefined ? { settings: patch.settings } : {}),
       updatedAt: new Date().toISOString(),
     } : row);
     writeLocalJsonArray(LOCAL_HOMEPAGE_SECTIONS_KEY, next);
@@ -3126,6 +3133,7 @@ export async function updateHomepageSectionSetting(id: string, patch: Partial<Pi
   if (patch.isVisible !== undefined) payload.is_visible = patch.isVisible;
   if (patch.sortOrder !== undefined) payload.sort_order = patch.sortOrder;
   if (patch.tagId !== undefined) payload.tag_id = patch.tagId;
+  if (patch.settings !== undefined) payload.settings = patch.settings || {};
 
   const { error } = await supabase.from('homepage_section_settings').update(payload).eq('id', id);
   if (error) throw error;
@@ -3170,6 +3178,35 @@ export async function createHomepageSection(input: { title: string; subtitle?: s
       sort_order: nextSortOrder,
       tag_id: input.tagId,
     })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return rowToHomepageSectionSetting(data);
+}
+
+/** Add a first-page section of any kind (floating shoes, clothes rail, product row, ...). */
+export async function createHomepageSectionOfKind(input: { kind: string; title: string; subtitle?: string | null; tagId?: string | null; settings?: Record<string, any> }): Promise<HomepageSectionSetting> {
+  const title = String(input.title || '').trim();
+  if (!title) throw new Error('Section title is required.');
+  const kind = String(input.kind || '').trim().replace(/[^a-z0-9_]/gi, '') || 'landing_products';
+  const sectionKey = `${kind}-${Date.now().toString(36)}`;
+  const base = { title, subtitle: input.subtitle?.trim() || null, tagId: input.tagId || null, settings: input.settings || {} };
+  if (!supabase) {
+    const rows = readLocalJsonArray<HomepageSectionSetting>(LOCAL_HOMEPAGE_SECTIONS_KEY);
+    const source = rows.length > 0 ? rows : DEFAULT_HOMEPAGE_SECTIONS;
+    const created: HomepageSectionSetting = {
+      id: generateLocalId('section'), sectionKey, ...base, isVisible: true,
+      sortOrder: source.length > 0 ? Math.max(...source.map((r) => r.sortOrder)) + 1 : 0,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    writeLocalJsonArray(LOCAL_HOMEPAGE_SECTIONS_KEY, [...source, created]);
+    return created;
+  }
+  const { data: existing } = await supabase.from('homepage_section_settings').select('sort_order').order('sort_order', { ascending: false }).limit(1);
+  const nextSortOrder = existing && existing.length > 0 ? Math.max(0, Number((existing[0] as any).sort_order || 0)) + 1 : 0;
+  const { data, error } = await supabase
+    .from('homepage_section_settings')
+    .insert({ section_key: sectionKey, title: base.title, subtitle: base.subtitle, is_visible: true, sort_order: nextSortOrder, tag_id: base.tagId, settings: base.settings })
     .select('*')
     .single();
   if (error) throw error;
