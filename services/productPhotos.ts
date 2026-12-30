@@ -8,6 +8,7 @@ const DIR = '/product-photos/';
 
 /** Products whose photos are only here (none in the database yet). */
 const ADDED: Record<string, string[]> = {
+  NB50: ['NB50'],
   FA007: ['FA007'], FA008: ['FA008'], FA009: ['FA009'], FA010: ['FA010', 'FA010-box'],
   FU001: ['FU001'], FU015: ['FU015'], FU016: ['FU016'],
   FU017: ['FU017'], FU018: ['FU018'], FU019: ['FU019'], FU020: ['FU020'],
