@@ -5,6 +5,10 @@ import * as XLSX from 'xlsx';
 import { Category, Product, ProductGender, ProductSizeStock, Order, CartItem, DeliverySettings, FinancialMetric, FinancialTotals, View, Tag } from './types';
 import { INITIAL_PRODUCTS, LEBANON_LOCATIONS, SIZE_OPTIONS } from './constants';
 import { getProductRecommendation } from './services/gemini';
+
+// Telegram bot links are hidden while Boss fixes the bot (Dec 31). Set to true to bring back the floating chat button and the footer link.
+const SHOW_TELEGRAM_BOT = false;
+const TELEGRAM_BOT_URL = 'https://t.me/flexfitsbot';
 import { getProducts, saveProduct, deleteProduct, getOrders, saveOrder, updateOrderStatus, deleteOrder, recalculateFinancialMetrics, getFinancialDashboardTotals, reserveCartLine, releaseCartLineReservation, cleanupExpiredReservations, extendExpiredReservation, getProductColorTokens, uploadProductImagesToStorage, normalizeOrderStatus, getTags, generateOrderId, getDeliverySettings, saveDeliverySettings, computeDeliveryFee, DEFAULT_DELIVERY_SETTINGS, adminRemoveOrderItem, adminSetOrderDeliveryFee, getCurrentUserIsAdmin, getReservationSessionId, getHomepageSectionSettings } from './services/database';
 import { supabase } from './services/supabase';
 import AnnouncementBar from './components/AnnouncementBar';
@@ -1857,9 +1861,11 @@ const App: React.FC = () => {
               <a href="https://www.tiktok.com/@flexfits.lb" target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
                 TIKTOK <div className="p-2 bg-white/5 group-hover:bg-orange-600 rounded-xl transition-all"><ExternalLink size={18} className="text-orange-600 group-hover:text-white" /></div>
               </a>
-              <a href="https://t.me/flexfitsbot" target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
+              {SHOW_TELEGRAM_BOT && (
+              <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className="text-base font-black italic flex items-center gap-3 text-white hover:text-orange-500 transition-all group">
                 TELEGRAM BOT <div className="p-2 bg-white/5 group-hover:bg-orange-600 rounded-xl transition-all"><ExternalLink size={18} className="text-orange-600 group-hover:text-white" /></div>
               </a>
+              )}
               <a href="mailto:flexfitslebanon@gmail.com" className="text-[10px] font-black flex items-center gap-2 text-gray-500 hover:text-white transition-all uppercase tracking-[0.2em] italic">
                 <Mail size={16} className="text-orange-600" /> flexfitslebanon@gmail.com
               </a>
@@ -1974,8 +1980,9 @@ const App: React.FC = () => {
       <main className="min-h-[80vh]">
         {view === 'home' && (
           <div className="space-y-0">
+            {SHOW_TELEGRAM_BOT && (
             <a
-              href="https://t.me/flexfitsbot"
+              href={TELEGRAM_BOT_URL}
               target="_blank"
               rel="noreferrer"
               aria-label="Chat with Flex Fits support on Telegram"
@@ -1984,6 +1991,7 @@ const App: React.FC = () => {
             >
               <MessageCircle size={26} />
             </a>
+            )}
 
             {/* Dec 30: new first page (white, floating cut-out shoes, clothes rail, shop grid).
                 The banner slider and homepage sections are kept in the code but not shown. */}
