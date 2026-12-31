@@ -33,17 +33,31 @@ export const SOURCE_OPTIONS: { value: string; label: string }[] = [
   { value: 'sale', label: 'On sale' },
   { value: 'best', label: 'Best sellers' },
   { value: 'category', label: 'One or more categories' },
-  { value: 'tag', label: 'A tag' },
+  { value: 'tag', label: 'Tags' },
 ];
 
 const newest = (a: Product, b: Product) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.Product_ID).localeCompare(String(a.Product_ID));
 const inCats = (p: Product, cats: string[]) => cats.some((c) => String(p.category || '').toLowerCase() === c.toLowerCase());
 
+/** The tags a section is made of: settings.tagIds, plus the older single tag_id. */
+export function sectionTagIds(s: Pick<HomepageSectionSetting, 'tagId' | 'settings'>): string[] {
+  const list = Array.isArray(s.settings?.tagIds) ? s.settings!.tagIds.map((t: unknown) => String(t || '').trim()) : [];
+  if (s.tagId) list.push(String(s.tagId));
+  return Array.from(new Set(list.filter(Boolean)));
+}
+
+/** True when a product belongs to a tag section: it has any of the tags, or all of them when the section says so. */
+export function productMatchesTags(p: Product, tagIds: string[], match: 'any' | 'all' = 'any'): boolean {
+  const own = new Set(Array.isArray(p.tagIds) ? p.tagIds : []);
+  if (tagIds.length === 0) return false;
+  return match === 'all' ? tagIds.every((t) => own.has(t)) : tagIds.some((t) => own.has(t));
+}
+
 /** Which source a section uses: its settings first, then the old built-in keys and tag sections. */
 export function sectionSource(s: HomepageSectionSetting): string {
   const set = s.settings || {};
   if (set.source) return String(set.source);
-  if (s.tagId) return 'tag';
+  if (sectionTagIds(s).length) return 'tag';
   if (s.sectionKey === 'new_arrivals') return 'newest';
   if (s.sectionKey === 'best_sellers') return 'best';
   if (s.sectionKey === 'sale_collection') return 'sale';
@@ -56,7 +70,7 @@ export function pickProducts(s: HomepageSectionSetting, products: Product[], fal
   const cats: string[] = Array.isArray(set.categories) && set.categories.length ? set.categories : fallbackCats;
   let list = [...products];
   const src = sectionSource(s);
-  if (src === 'tag' && s.tagId) list = list.filter((p) => Array.isArray(p.tagIds) && p.tagIds.includes(s.tagId as string));
+  if (src === 'tag') list = list.filter((p) => productMatchesTags(p, sectionTagIds(s), set.tagMatch === 'all' ? 'all' : 'any'));
   else if (cats.length && (src === 'category' || fallbackCats.length)) list = list.filter((p) => inCats(p, cats));
   if (src === 'sale') list = list.filter((p) => p.onSale && p.originalPrice && p.originalPrice > p.price);
   if (src === 'best') list = list.filter((p) => Number(p.sold || 0) > 0).sort((a, b) => Number(b.sold || 0) - Number(a.sold || 0));

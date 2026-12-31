@@ -1196,6 +1196,7 @@ function mapProductRowToAppProduct(p: any): Product {
     colors,
     color: colors.length ? colors.join(', ') : undefined,
     createdAt: p.created_at ?? p.createdAt ?? undefined,
+    description: typeof p.description === 'string' ? p.description : '',
   };
 }
 
@@ -1284,7 +1285,13 @@ export async function saveProduct(product: Product): Promise<void> {
     const products = saved ? JSON.parse(saved) : [];
     const existing = products.findIndex((p: Product) => p.Product_ID === product.Product_ID);
     if (existing >= 0) {
-      products[existing] = product;
+      // Keep stored tags and description when this save doesn't carry them (same rule as the database path).
+      const prev = products[existing];
+      products[existing] = {
+        ...product,
+        tagIds: product.tagIds !== undefined ? product.tagIds : prev.tagIds,
+        description: product.description !== undefined ? product.description : prev.description,
+      };
     } else {
       products.unshift(product);
     }
@@ -1362,6 +1369,8 @@ export async function saveProduct(product: Product): Promise<void> {
       original_price: product.originalPrice ?? null,
       on_sale: Boolean(product.onSale),
     };
+    // Only touch the description when the caller knows it, so saves that don't carry it keep the stored text.
+    if (product.description !== undefined) basePayload.description = String(product.description || '').trim() || null;
     // Debug: Log the basePayload that will be sent to Supabase
     console.log('[saveProduct] basePayload for DB (colors included):', JSON.stringify(basePayload, null, 2));
 
@@ -3249,6 +3258,36 @@ export async function getTags(): Promise<Tag[]> {
   return (data || []).map(rowToTag);
 }
 
+/** Finds each tag by name (any case), creating the ones that don't exist yet. Returns lower-case name -> tag id. */
+export async function ensureTagsByName(names: string[]): Promise<Map<string, string>> {
+  const wanted = Array.from(new Map(names.map((n) => String(n || '').trim()).filter(Boolean).map((n) => [n.toLowerCase(), n])).values());
+  const byKey = new Map<string, string>();
+  const index = (rows: Tag[]) => {
+    for (const t of rows) {
+      byKey.set(t.name.trim().toLowerCase(), t.id);
+      if (t.slug) byKey.set(`slug:${t.slug}`, t.id);
+    }
+  };
+  index(await getTags());
+  const find = (n: string) => byKey.get(n.toLowerCase()) || byKey.get(`slug:${slugifyTagName(n)}`);
+  for (const name of wanted) {
+    if (find(name)) continue;
+    try {
+      const created = await createTag(name);
+      index([created]);
+    } catch {
+      // Someone else made it, or a tag with the same web name exists: read the list again.
+      index(await getTags());
+    }
+  }
+  const out = new Map<string, string>();
+  for (const name of wanted) {
+    const id = find(name);
+    if (id) out.set(name.toLowerCase(), id);
+  }
+  return out;
+}
+
 export async function createTag(name: string): Promise<Tag> {
   const trimmed = String(name || '').trim();
   if (!trimmed) throw new Error('Tag name is required.');
@@ -3323,8 +3362,14 @@ export async function deleteTag(id: string): Promise<void> {
 async function attachProductTags(products: Product[]): Promise<void> {
   if (!supabase || products.length === 0) return;
   try {
-    const { data, error } = await supabase.from('product_tags').select('product_id, tag_id');
-    if (error) throw error;
+    // Read in pages: the API returns at most 1000 rows per request, and products carry many tags.
+    const data: any[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: page, error } = await supabase.from('product_tags').select('product_id, tag_id').order('product_id').order('tag_id').range(from, from + 999);
+      if (error) throw error;
+      data.push(...(page || []));
+      if (!page || page.length < 1000) break;
+    }
 
     const tagIdsByProduct = new Map<string, string[]>();
     for (const row of data || []) {
@@ -3346,6 +3391,8 @@ async function attachProductTags(products: Product[]): Promise<void> {
 
 async function syncProductTags(productId: string, tagIds: string[] | undefined): Promise<void> {
   if (!supabase) return;
+  // undefined means "tags not given" (for example an import file without a tags column): keep what is stored.
+  if (tagIds === undefined) return;
   const normalized = Array.from(new Set((tagIds || []).map((id) => String(id || '').trim()).filter(Boolean)));
 
   const { error: deleteError } = await supabase.from('product_tags').delete().eq('product_id', productId);

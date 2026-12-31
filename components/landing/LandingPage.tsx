@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, ShoppingBag, X, Box } from 'lucide-react';
 import type { CartItem, HomepageSectionSetting, Product } from '../../types';
-import { DEFAULT_LANDING, GRID_FILTERS, pickProducts, sectionKind, sectionSource } from './sections';
+import { DEFAULT_LANDING, GRID_FILTERS, pickProducts, sectionKind, sectionSource, sectionTagIds } from './sections';
 import { getCutout, useCutout } from './useCutout';
 
 /* FLEX first page (Dec 30 idea from Boss): a clean white page. Big product name on one side,
@@ -22,6 +22,8 @@ interface LandingPageProps {
   /** Draws the banner slideshow section (the store's own component). */
   renderBanner?: () => React.ReactNode;
   onShopBrand?: (brand: string) => void;
+  /** Opens the shop showing only a tag section's items. */
+  onShopSection?: (section: { title: string; tagIds: string[]; match: 'any' | 'all' }) => void;
 }
 
 const COLORS: Record<string, string> = {
@@ -469,7 +471,7 @@ function HeroSection({ section, withPhotos, onPick, onOpen3D, onShop }: {
   return <Hero shoes={shoes} ready={ready || shoes.length > 0} onPick={onPick} onOpen3D={onOpen3D} onShop={onShop} label={section.title} />;
 }
 
-export default function LandingPage({ products, cart, availableSizes, addToCart, onOpenBag, onOpenProduct, onOpen3D, onShop, sections, renderBanner, onShopBrand }: LandingPageProps) {
+export default function LandingPage({ products, cart, availableSizes, addToCart, onOpenBag, onOpenProduct, onOpen3D, onShop, sections, renderBanner, onShopBrand, onShopSection }: LandingPageProps) {
   const withPhotos = useMemo(() => products.filter(hasPhoto), [products]);
   const list = useMemo(() => {
     const rows = (sections || []).filter((s) => s.isVisible && sectionKind(s) !== 'unknown');
@@ -480,6 +482,10 @@ export default function LandingPage({ products, cart, availableSizes, addToCart,
   const bagCount = cart.reduce((a, b) => a + b.quantity, 0);
   const pickedLive = picked ? products.find((p) => p.Product_ID === picked.Product_ID) || picked : null;
   const shopFor = (s: HomepageSectionSetting) => () => {
+    if (sectionSource(s) === 'tag' && onShopSection) {
+      onShopSection({ title: s.title, tagIds: sectionTagIds(s), match: s.settings?.tagMatch === 'all' ? 'all' : 'any' });
+      return;
+    }
     const cats = s.settings?.categories;
     onShop(Array.isArray(cats) && cats.length === 1 ? cats[0] : undefined);
   };

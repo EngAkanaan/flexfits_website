@@ -46,6 +46,8 @@ export interface Product {
   createdAt?: string;
   /** Tag ids assigned via the admin Tags manager (many-to-many through `product_tags`). */
   tagIds?: string[];
+  /** Shop text for the product page (from the sheet's description column or the admin form). */
+  description?: string;
 }
 
 export interface Order {

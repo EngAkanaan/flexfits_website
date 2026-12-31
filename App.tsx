@@ -9,12 +9,13 @@ import { getProductRecommendation } from './services/gemini';
 // Telegram bot links are hidden while Boss fixes the bot (Dec 31). Set to true to bring back the floating chat button and the footer link.
 const SHOW_TELEGRAM_BOT = false;
 const TELEGRAM_BOT_URL = 'https://t.me/flexfitsbot';
-import { getProducts, saveProduct, deleteProduct, getOrders, saveOrder, updateOrderStatus, deleteOrder, recalculateFinancialMetrics, getFinancialDashboardTotals, reserveCartLine, releaseCartLineReservation, cleanupExpiredReservations, extendExpiredReservation, getProductColorTokens, uploadProductImagesToStorage, normalizeOrderStatus, getTags, generateOrderId, getDeliverySettings, saveDeliverySettings, computeDeliveryFee, DEFAULT_DELIVERY_SETTINGS, adminRemoveOrderItem, adminSetOrderDeliveryFee, getCurrentUserIsAdmin, getReservationSessionId, getHomepageSectionSettings } from './services/database';
+import { getProducts, saveProduct, deleteProduct, getOrders, saveOrder, updateOrderStatus, deleteOrder, recalculateFinancialMetrics, getFinancialDashboardTotals, reserveCartLine, releaseCartLineReservation, cleanupExpiredReservations, extendExpiredReservation, getProductColorTokens, uploadProductImagesToStorage, normalizeOrderStatus, getTags, generateOrderId, getDeliverySettings, saveDeliverySettings, computeDeliveryFee, DEFAULT_DELIVERY_SETTINGS, adminRemoveOrderItem, adminSetOrderDeliveryFee, getCurrentUserIsAdmin, getReservationSessionId, getHomepageSectionSettings, ensureTagsByName } from './services/database';
 import { supabase } from './services/supabase';
 import AnnouncementBar from './components/AnnouncementBar';
 import HeroBannerSlider from './components/HeroBannerSlider';
 import HomepageSections from './components/HomepageSections';
 import LandingPage from './components/landing/LandingPage';
+import { productMatchesTags } from './components/landing/sections';
 import TurnstileWidget, { isTurnstileEnabled } from './components/TurnstileWidget';
 import { AdminMfaChallenge, AdminMfaSettings, adminNeedsMfaChallenge } from './components/AdminMfa';
 import EditThemePanel from './components/EditThemePanel';
@@ -635,6 +636,8 @@ const App: React.FC = () => {
   const [selectedSizeFilters, setSelectedSizeFilters] = useState<string[]>([]);
   const [selectedColorFilters, setSelectedColorFilters] = useState<string[]>([]);
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
+  // A first-page tag section opened in the shop (its "Shop" button): shows only items with its tags.
+  const [shopSection, setShopSection] = useState<{ title: string; tagIds: string[]; match: 'any' | 'all' } | null>(null);
   const [hideSoldOutItems, setHideSoldOutItems] = useState<boolean>(false);
   const [showOnSaleOnly, setShowOnSaleOnly] = useState<boolean>(false);
   const [selectedGenders, setSelectedGenders] = useState<ProductGender[]>([]);
@@ -1070,9 +1073,10 @@ const App: React.FC = () => {
         selectedBrands.includes(getProductBrandLabel(p));
 
       const matchesCategory = filterCategory === 'All' || p.category === filterCategory;
+      if (shopSection && !productMatchesTags(p, shopSection.tagIds, shopSection.match)) return false;
       return matchesSearch && matchesColors && matchesCategory && matchesPrice && matchesSize && matchesGender && matchesBrand && !(hideSoldOutItems && isSoldOut) && !(showOnSaleOnly && !p.onSale);
     });
-  }, [products, deferredSearchQuery, filterCategory, maxPrice, selectedSizeFilters, selectedGenders, selectedColorFilters, selectedBrands, hideSoldOutItems, showOnSaleOnly]);
+  }, [products, deferredSearchQuery, filterCategory, maxPrice, selectedSizeFilters, selectedGenders, selectedColorFilters, selectedBrands, hideSoldOutItems, showOnSaleOnly, shopSection]);
 
   const activeProduct = useMemo(
     // a discontinued product stays out of reach for shoppers, even by a direct link
@@ -2003,7 +2007,8 @@ const App: React.FC = () => {
               onOpenBag={() => setView('cart')}
               onOpenProduct={openProductPage}
               onOpen3D={() => setView('3d')}
-              onShop={(category) => { setFilterCategory((category as Category) || 'All'); setView('shop'); window.scrollTo(0, 0); }}
+              onShop={(category) => { setShopSection(null); setFilterCategory((category as Category) || 'All'); setView('shop'); window.scrollTo(0, 0); }}
+              onShopSection={(section) => { setShopSection(section); setFilterCategory('All'); setSelectedBrands([]); setView('shop'); window.scrollTo(0, 0); }}
               sections={landingSections}
               renderBanner={() => <HeroBannerSlider setView={setView} />}
               onShopBrand={(brand) => { setSelectedBrands([brand]); setFilterCategory('All'); setView('shop'); window.scrollTo(0, 0); }}
@@ -2076,6 +2081,9 @@ const App: React.FC = () => {
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-[0.4em] text-orange-600 mb-2">{activeProduct.category}</p>
                     <h1 className="text-3xl md:text-4xl font-black uppercase italic tracking-tighter text-black leading-none mb-3">{activeProduct.productName || activeProduct.name}</h1>
+                    {activeProduct.description && (
+                      <p className="text-sm font-semibold text-gray-600 leading-relaxed whitespace-pre-line">{activeProduct.description}</p>
+                    )}
                   </div>
 
                   <div className="flex items-end gap-3">
@@ -2253,7 +2261,12 @@ const App: React.FC = () => {
                      <span className="w-8 h-1 bg-orange-600 rounded-full"></span>
                      <span className="text-[10px] font-black uppercase tracking-[0.4em] text-orange-600 italic">Verified Inventory</span>
                    </div>
-                   <h2 className="text-xl md:text-2xl font-black uppercase tracking-tighter italic text-black leading-none">{filterCategory}</h2>
+                   <h2 className="text-xl md:text-2xl font-black uppercase tracking-tighter italic text-black leading-none">{shopSection ? shopSection.title : filterCategory}</h2>
+                   {shopSection && (
+                     <button type="button" onClick={() => setShopSection(null)} className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-300 text-[10px] font-black uppercase tracking-wider text-gray-600 hover:border-black">
+                       <X size={12} /> Show everything
+                     </button>
+                   )}
                  </div>
                  <div className="bg-white border-2 border-gray-50 px-4 py-2 rounded-2xl shadow-sm">
                    <p className="text-gray-300 font-black uppercase text-[10px] tracking-[0.3em]">{filteredProducts.length} Assets Found</p>
@@ -2511,6 +2524,8 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
     errors: string[];
     payload?: Product;
     duplicateSku?: boolean;
+    /** Tag names from the file's tags column; undefined when the file has no tags column. */
+    tagNames?: string[];
   };
   type ImageItem =
     | { id: string; kind: 'url'; url: string }
@@ -3424,6 +3439,9 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
 
       const existingSkuSet = new Set(products.map((p) => String(p.Product_ID || '').trim().toLowerCase()));
       const seenSkus = new Set<string>();
+      const headerKeys = new Set(Object.keys(rawRows[0] || {}).map((k) => normalizeImportKey(k)));
+      const hasTagsColumn = ['tags', 'tag'].some((k) => headerKeys.has(normalizeImportKey(k)));
+      const hasDescriptionColumn = ['description', 'desc'].some((k) => headerKeys.has(normalizeImportKey(k)));
       const previewRows: ImportPreviewRow[] = rawRows.map((row, index) => {
         const errors: string[] = [];
         const rowNumber = index + 2;
@@ -3482,6 +3500,11 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
         const onSaleRaw = String(getImportValue(row, ['on_sale', 'onsale', 'sale'])).trim().toLowerCase();
         const onSaleValue = ['true', 'yes', '1'].includes(onSaleRaw);
 
+        const tagNamesValue = hasTagsColumn
+          ? Array.from(new Map(parseDelimitedList(getImportValue(row, ['tags', 'tag'])).map((t) => [t.toLowerCase(), t])).values())
+          : undefined;
+        const descriptionValue = hasDescriptionColumn ? String(getImportValue(row, ['description', 'desc'])).trim() : undefined;
+
         const skuKey = sku.toLowerCase();
         if (skuKey && seenSkus.has(skuKey)) {
           errors.push('Duplicate SKU in import file.');
@@ -3528,6 +3551,7 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
               color: colorTokens.length ? colorTokens.join(', ') : undefined,
               originalPrice: Number.isFinite(originalPriceValue) ? originalPriceValue : undefined,
               onSale: onSaleValue,
+              description: descriptionValue,
             }
           : undefined;
 
@@ -3541,6 +3565,7 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
           errors,
           payload,
           duplicateSku,
+          tagNames: tagNamesValue,
         };
       });
 
@@ -3582,6 +3607,8 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
       colors: 'black, white',
       original_price: 140,
       on_sale: true,
+      tags: 'shoes, running, winter, women, 40',
+      description: 'Flex - Court Runner - Black - Women - Running - Winter',
     },
   ]);
 
@@ -3642,6 +3669,7 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
         colors: (getProductColorTokens(product) || []).join(', '),
         original_price: product.originalPrice ?? '',
         on_sale: Boolean(product.onSale),
+        description: product.description || '',
       };
     });
 
@@ -3667,6 +3695,20 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
     const existingSkuSet = new Set(products.map((p) => String(p.Product_ID || '').trim().toLowerCase()));
     const summary: ImportSummary = { imported: 0, updated: 0, skipped: 0, errors: 0 };
 
+    // Tags in the file are matched to existing tags by name (any case); new names become new tags.
+    let tagIdByName = new Map<string, string>();
+    const allTagNames = importPreviewRows.flatMap((row) => (row.errors.length === 0 && row.tagNames) ? row.tagNames : []);
+    if (allTagNames.length > 0) {
+      try {
+        tagIdByName = await ensureTagsByName(allTagNames);
+      } catch (error) {
+        console.error('Failed to prepare tags for import:', error);
+        setImportErrors([`Could not create the tags from the file: ${error instanceof Error ? error.message : 'unknown error'}. Nothing was imported.`]);
+        setIsImporting(false);
+        return;
+      }
+    }
+
     for (const row of importPreviewRows) {
       if (row.errors.length > 0 || !row.payload) {
         summary.errors += 1;
@@ -3680,7 +3722,10 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
       }
 
       try {
-        await syncProductToDatabase(row.payload);
+        const payload: Product = row.tagNames
+          ? { ...row.payload, tagIds: row.tagNames.map((name) => tagIdByName.get(name.toLowerCase())).filter((id): id is string => Boolean(id)) }
+          : { ...row.payload, tagIds: undefined };
+        await syncProductToDatabase(payload);
         if (skuKey && existingSkuSet.has(skuKey)) {
           summary.updated += 1;
         } else {
@@ -3932,6 +3977,7 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
       originalPrice: Number.isFinite(originalPriceValue) && originalPriceValue > 0 ? originalPriceValue : undefined,
       onSale: isOnSale,
       tagIds: formTagIds,
+      description: String(fd.get('description') ?? '').trim(),
     };
     console.log('[saveProduct] Final payload:', JSON.stringify(newP, null, 2));
     try {
@@ -4717,6 +4763,10 @@ function AdminPanel({ products, orders, isAdmin, isLoading, setIsAdmin, setProdu
                     On Sale
                   </label>
                 </div>
+              </div>
+              <div>
+                <label htmlFor="product-description" className="text-[10px] font-black uppercase text-gray-400 ml-1 block mb-2">Description</label>
+                <textarea id="product-description" key={`desc-${editMode?.Product_ID || 'new'}`} name="description" rows={3} defaultValue={editMode?.description || ''} placeholder="Shown on the product page" className="w-full p-4 bg-gray-50 border rounded-2xl text-sm font-semibold outline-none focus:ring-2 focus:ring-orange-500" />
               </div>
               <div>
                 <label className="text-[10px] font-black uppercase text-gray-400 ml-1 block mb-2">Tags</label>

@@ -5,14 +5,15 @@ import {
   createHomepageSectionOfKind, deleteHomepageSection, getHomepageSectionSettings, getTags,
   reorderHomepageSections, updateHomepageSectionSetting,
 } from '../../services/database';
-import { CATEGORY_OPTIONS, GRID_FILTERS, SECTION_KINDS, SOURCE_OPTIONS, sectionKind, sectionSource, type SectionKind } from './sections';
+import { CATEGORY_OPTIONS, GRID_FILTERS, SECTION_KINDS, SOURCE_OPTIONS, sectionKind, sectionSource, sectionTagIds, type SectionKind } from './sections';
 
 /* Admin > Edit Theme: build the store's first page from sections, like a theme editor.
    Each section can be shown or hidden, moved up or down, renamed, pointed at a tag or
    categories, or removed; new sections can be added at the bottom. */
 
 type Draft = { title: string; subtitle: string; tagId: string; settings: Record<string, any> };
-const toDraft = (s: HomepageSectionSetting): Draft => ({ title: s.title, subtitle: s.subtitle || '', tagId: s.tagId || '', settings: { ...(s.settings || {}) } });
+const toDraft = (s: HomepageSectionSetting): Draft => ({ title: s.title, subtitle: s.subtitle || '', tagId: s.tagId || '', settings: { ...(s.settings || {}), tagIds: sectionTagIds(s) } });
+const draftTags = (d: Draft): string[] => Array.from(new Set([...(Array.isArray(d.settings.tagIds) ? d.settings.tagIds : []), ...(d.tagId ? [d.tagId] : [])].filter(Boolean)));
 const LABEL: Record<SectionKind, string> = Object.fromEntries(SECTION_KINDS.map((k) => [k.kind, k.label])) as Record<SectionKind, string>;
 const DEFAULTS: Record<string, { title: string; subtitle?: string; settings: Record<string, any> }> = {
   hero: { title: 'Fresh on the wall', settings: { source: 'newest', count: 7 } },
@@ -43,6 +44,49 @@ function Chips({ options, value, onChange }: { options: string[]; value: string[
   );
 }
 
+/** Pick any number of tags for a section; products with those tags are what the section shows. */
+function TagPicker({ tags, value, match, onChange, onMatch }: { tags: Tag[]; value: string[]; match: 'any' | 'all'; onChange: (ids: string[]) => void; onMatch: (m: 'any' | 'all') => void }) {
+  const [q, setQ] = useState('');
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const query = q.trim().toLowerCase();
+  const shown = tags.filter((t) => !value.includes(t.id) && (!query || t.name.toLowerCase().includes(query))).slice(0, 40);
+  return (
+    <div className="space-y-2">
+      <p className={small}>Tags in this section</p>
+      <div className="flex flex-wrap gap-1.5 min-h-[30px]">
+        {value.length === 0 && <span className="text-[11px] text-gray-400 font-semibold">No tag yet. Pick one or more below.</span>}
+        {value.map((id) => (
+          <button key={id} type="button" onClick={() => onChange(value.filter((x) => x !== id))} aria-label={`Remove tag ${byId.get(id)?.name || ''}`}
+            className="px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wide bg-black text-white border-black">
+            {byId.get(id)?.name || 'Deleted tag'} ×
+          </button>
+        ))}
+      </div>
+      {value.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={small}>Show items with</span>
+          {(['any', 'all'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={match === m} onClick={() => onMatch(m)}
+              className={`px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wide ${match === m ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-gray-600 border-gray-300'}`}>
+              {m === 'any' ? 'Any of these tags' : 'All of these tags'}
+            </button>
+          ))}
+        </div>
+      )}
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a tag…" aria-label="Find a tag" className={input} />
+      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+        {shown.map((t) => (
+          <button key={t.id} type="button" onClick={() => { onChange([...value, t.id]); setQ(''); }}
+            className="px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wide bg-white text-gray-600 border-gray-300 hover:border-black">
+            + {t.name}
+          </button>
+        ))}
+        {shown.length === 0 && <span className="text-[11px] text-gray-400 font-semibold">No matching tag. Tags come from the sheet's tags column or Admin "Tags".</span>}
+      </div>
+    </div>
+  );
+}
+
 function SourceFields({ kind, draft, setDraft, tags }: { kind: SectionKind; draft: Draft; setDraft: (d: Draft) => void; tags: Tag[] }) {
   const set = draft.settings;
   const put = (patch: Record<string, any>) => setDraft({ ...draft, settings: { ...set, ...patch } });
@@ -55,7 +99,8 @@ function SourceFields({ kind, draft, setDraft, tags }: { kind: SectionKind; draf
     );
   }
   if (!['hero', 'rail', 'products'].includes(kind)) return null;
-  const source = kind === 'rail' ? (set.source === 'tag' || draft.tagId ? 'tag' : 'category') : sectionSource({ sectionKey: kind, title: '', isVisible: true, sortOrder: 0, id: '', tagId: draft.tagId, settings: set });
+  const chosen = draftTags(draft);
+  const source = kind === 'rail' ? (set.source === 'tag' || chosen.length ? 'tag' : 'category') : sectionSource({ sectionKey: kind, title: '', isVisible: true, sortOrder: 0, id: '', tagId: draft.tagId, settings: set });
   const options = kind === 'rail' ? SOURCE_OPTIONS.filter((o) => o.value === 'category' || o.value === 'tag') : SOURCE_OPTIONS;
   const cats: string[] = Array.isArray(set.categories) ? set.categories : (kind === 'rail' ? ['Tops', 'Pants'] : []);
   return (
@@ -64,7 +109,7 @@ function SourceFields({ kind, draft, setDraft, tags }: { kind: SectionKind; draf
         <label className="space-y-1">
           <span className={small}>What it shows</span>
           <select value={source} className={input}
-            onChange={(e) => { const v = e.target.value; setDraft({ ...draft, tagId: v === 'tag' ? draft.tagId : '', settings: { ...set, source: v } }); }}>
+            onChange={(e) => { const v = e.target.value; setDraft({ ...draft, tagId: v === 'tag' ? draft.tagId : '', settings: { ...set, source: v, tagIds: v === 'tag' ? chosen : [] } }); }}>
             {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
@@ -81,13 +126,9 @@ function SourceFields({ kind, draft, setDraft, tags }: { kind: SectionKind; draf
         </div>
       )}
       {source === 'tag' && (
-        <label className="space-y-1 block">
-          <span className={small}>Tag (set tags on products in Admin "Tags")</span>
-          <select value={draft.tagId} onChange={(e) => setDraft({ ...draft, tagId: e.target.value })} className={input}>
-            <option value="">Pick a tag…</option>
-            {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </label>
+        <TagPicker tags={tags} value={chosen} match={set.tagMatch === 'all' ? 'all' : 'any'}
+          onChange={(ids) => setDraft({ ...draft, tagId: ids[0] || '', settings: { ...set, tagIds: ids } })}
+          onMatch={(m) => put({ tagMatch: m })} />
       )}
       {kind === 'hero' && source !== 'category' && source !== 'tag' && (
         <p className="text-[10px] text-gray-400 font-semibold">Shows shoes whose photo can be cut out cleanly.</p>
@@ -128,10 +169,14 @@ export default function PageBuilder() {
     const d = drafts[item.id]; if (!d) return;
     if (!d.title.trim()) throw new Error('Give the section a title.');
     const kind = sectionKind(item);
-    if ((d.settings.source === 'tag' || (kind === 'rail' && d.tagId)) && !d.tagId) throw new Error('Pick a tag for this section.');
-    const settings = kind === 'rail' && d.tagId ? { ...d.settings, source: 'tag' } : d.settings;
-    await updateHomepageSectionSetting(item.id, { title: d.title.trim(), subtitle: d.subtitle.trim() || null, tagId: d.tagId || null, settings });
-    setItems((prev) => prev.map((r) => r.id === item.id ? { ...r, title: d.title.trim(), subtitle: d.subtitle.trim() || null, tagId: d.tagId || null, settings } : r));
+    const ids = draftTags(d);
+    const usesTags = d.settings.source === 'tag' || (kind === 'rail' && ids.length > 0);
+    if (usesTags && ids.length === 0) throw new Error('Pick at least one tag for this section.');
+    const settings = { ...d.settings, tagIds: usesTags ? ids : [], ...(kind === 'rail' && usesTags ? { source: 'tag' } : {}) };
+    const tagId = usesTags ? ids[0] : null;
+    await updateHomepageSectionSetting(item.id, { title: d.title.trim(), subtitle: d.subtitle.trim() || null, tagId, settings });
+    setItems((prev) => prev.map((r) => r.id === item.id ? { ...r, title: d.title.trim(), subtitle: d.subtitle.trim() || null, tagId, settings } : r));
+    setDrafts((prev) => ({ ...prev, [item.id]: { ...d, tagId: tagId || '', settings } }));
     setSaved(item.id);
   });
   const toggle = (item: HomepageSectionSetting) => run(item.id, async () => {
