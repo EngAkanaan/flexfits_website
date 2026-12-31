@@ -428,7 +428,14 @@ function cutOut(img, id, type, kind) {
       const o = l * 4, w = bx[o + 1] - bx[o] + 1;
       const overlap = Math.min(bx[o + 1], bx[m + 1]) - Math.max(bx[o], bx[m]) + 1;
       const gap = Math.max(bx[o + 2] - bx[m + 3], bx[m + 2] - bx[o + 3]);
-      if (overlap > 0.6 * w && w < 1.2 * mw && gap < 0.22 * mh && bx[o + 2] >= bx[m + 2]) { join[l] = 1; areas[l] = 0; }
+      if (!(overlap > 0.6 * w && w < 1.2 * mw && gap < 0.22 * mh && bx[o + 2] >= bx[m + 2])) continue;
+      // a soft grey cast shadow under the shoe looks the same, so leave out pieces that are a little darker than the backdrop and colourless
+      if (!alreadyCut) {
+        let sl = 0, ss = 0, n = 0;
+        for (let i = 0; i < N; i += 3) if (lab[i] === l) { const r = px[i * 4], g2 = px[i * 4 + 1], b2 = px[i * 4 + 2]; sl += (r + g2 + b2) / 3; ss += Math.max(r, g2, b2) - Math.min(r, g2, b2); n++; }
+        if (n && ss / n < 18 && sl / n < bgLum - 4 && sl / n > bgLum - 95) continue;
+      }
+      join[l] = 1; areas[l] = 0;
     }
     for (let i = 0; i < N; i++) if (join[lab[i]] && lab[i]) keep[i] = 1;
     let fy0 = H, fy1 = -1; for (let i = 0; i < N; i++) if (keep[i]) { const y = (i / W) | 0; if (y < fy0) fy0 = y; if (y > fy1) fy1 = y; }
@@ -437,7 +444,11 @@ function cutOut(img, id, type, kind) {
       let last = -1;
       for (let y = 0; y < H; y++) {
         if (!keep[y * W + x]) continue;
-        if (last >= 0 && y - last > 1 && y - last - 1 < maxRun) for (let k = last + 1; k < y; k++) keep[k * W + x] = 1;
+        if (last >= 0 && y - last > 1 && y - last - 1 < maxRun) for (let k = last + 1; k < y; k++) {
+          const i = k * W + x;
+          // fill only what isn't plain backdrop, so no pale wedge appears between the shoe and its shadow
+          if (alreadyCut ? px[i * 4 + 3] >= 30 : (dm(i) >= 24 || lum(i) - bgLum >= 6)) keep[i] = 1;
+        }
         last = y;
       }
     }
