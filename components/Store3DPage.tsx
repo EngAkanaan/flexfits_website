@@ -196,7 +196,7 @@ export default function Store3DPage({ products, isLoading, cart, availableSizes,
         <div className="absolute inset-0 grid place-items-center p-6 text-center text-white" style={{ background: 'linear-gradient(180deg,rgba(32,36,43,.35),rgba(32,36,43,.9))' }}>
           <div className="max-w-md">
             <img src="/brand/flex-logo-light.webp" alt="FLEX Outlet, Your Home For Real Brands" className="w-[min(70vw,300px)] mx-auto" />
-            <p className="mt-4 mb-6 font-medium">Walk into the FLEX store with your basket. Shoes come first along both walls, starting with size 36 on the right, then clothes, accessories and socks, with the counter at the back.</p>
+            <p className="mt-4 mb-6 font-medium">Walk into the FLEX store with your basket. Shoes come first along both walls, starting with size 36 on the right, then accessories and socks, with the counter at the back.</p>
             <button
               onClick={() => { setStarted(true); sceneRef.current?.enter(); }}
               disabled={failed || isLoading || menu.places.length === 0}

@@ -22,6 +22,9 @@ const PARTS = {
 };
 const ROW_Y = [0.3, 0.65, 1.0, 1.35, 1.7, 2.05, 2.4];   // shelf heights on the shoe walls
 const FILL = [3, 2, 4, 1, 5, 0, 6];                     // eye level first
+// Clothes are off for now (Boss, Dec 31): no tops, pants or middle rail until their photos are ready.
+// Set this back to true to bring the clothes part back exactly as it was.
+const SHOW_CLOTHES = false;
 const COL_W = 0.36, GROUP_GAP = 0.1, SHOE_W = 0.31;
 
 const COLORS = {
@@ -346,7 +349,7 @@ function buildLight() {
   const blob = (w, d, x, z, op) => overlay(w, d, GLOW, 0x000000, op, false, x, 0.004, z, -Math.PI / 2);
   blob(0.9, 2.2, 0, 2.2, 0.35);                                   // try-on bench
   blob(2.3, 1.4, -0.2, ROOM.zb + 1.15, 0.4);                      // counter
-  blob(1.6, 2.6, 0, (PARTS.clothes.z0 + PARTS.clothes.z1) / 2, 0.3); // middle rail
+  if (SHOW_CLOTHES) blob(1.6, 2.6, 0, (PARTS.clothes.z0 + PARTS.clothes.z1) / 2, 0.3); // middle rail
   for (const [x, h] of [[-2.15, 0.35], [-1.45, 0.7], [-2.15, 1.05], [-1.45, 1.4]]) blob(0.95, 0.8, x, ROOM.zf - 0.4, 0.3);
 }
 
@@ -830,6 +833,7 @@ function buildWindows(stock) {
     const m = shoeMesh(d); m.position.set(x, h + m.userData.h / 2 + 0.01, FZ - 0.4); scene.add(m);
     addItem(d, m, m.position, new THREE.Vector3(0, 0, -1), seq, { area: 'Window' });
   });
+  if (!SHOW_CLOTHES) return;
   const jacket = stock.find(d => d.t === 'Jacket'), skiP = stock.find(d => d.c === 'Pants');
   box(1.4, 0.03, 0.03, mBlack, 1.8, 2.35, FZ - 0.35);
   instanced([jacket, skiP].filter(Boolean), (d, i) => ({
@@ -897,7 +901,7 @@ function collide(v) {
 function whereAmI(p) {
   if (p.z > ROOM.zf) return 'Outside the store';
   if (p.z > PARTS.shoes.z1 - 0.1) return 'Shoes';
-  if (p.z > PARTS.clothes.z1 - 0.1) return 'Clothes';
+  if (SHOW_CLOTHES && p.z > PARTS.clothes.z1 - 0.1) return 'Clothes';
   if (p.z > PARTS.acc.z1 - 0.07) return 'Accessories';
   return p.z > ROOM.zb + 2.0 ? 'Socks' : 'Socks and counter';
 }
@@ -1109,16 +1113,16 @@ function buildPlaces() {
   places.push(
     { key: 'door', t: 'Front door', s: 'Just inside', p: new THREE.Vector3(0, 1.6, 5.0), l: new THREE.Vector3(0, 1.45, -2) },
     { key: 'shoes', t: 'Shoes', s: runs.shoes.length + ' pairs, from size 36', p: new THREE.Vector3(0.6, 1.6, 4.6), l: first ? first.pos.clone().setY(1.3) : new THREE.Vector3(XR, 1.3, 4) },
-    { key: 'clothes', t: 'Clothes', s: 'Tops, pants, pyjamas', p: new THREE.Vector3(0, 1.6, 0.6), l: new THREE.Vector3(0, 1.4, -3) },
     { key: 'acc', t: 'Accessories', s: 'Underwear, gloves, bags', p: new THREE.Vector3(0.2, 1.6, -3.0), l: new THREE.Vector3(XR, 1.4, -4.0) },
     { key: 'socks', t: 'Socks', s: 'Near the back', p: new THREE.Vector3(-0.2, 1.6, -3.9), l: new THREE.Vector3(XL, 1.4, -5.2) },
     { key: 'counter', t: 'Counter', s: 'At the back', p: new THREE.Vector3(1.4, 1.6, -2.6), l: new THREE.Vector3(-0.2, 1.0, ROOM.zb + 1.15) }
   );
+  if (SHOW_CLOTHES) places.splice(2, 0, { key: 'clothes', t: 'Clothes', s: 'Tops, pants, pyjamas', p: new THREE.Vector3(0, 1.6, 0.6), l: new THREE.Vector3(0, 1.4, -3) });
 }
 let disposed = false;
 const stock = products;
 buildShell();
-buildShoes(stock); buildClothes(stock); buildPacks(stock); buildWindows(stock); buildCounter();
+buildShoes(stock); if (SHOW_CLOTHES) buildClothes(stock); buildPacks(stock); buildWindows(stock); buildCounter();
 {
   const br = new THREE.InstancedMesh(BOXGEO, mShelf, bracketM.length);
   bracketM.forEach((m, i) => br.setMatrixAt(i, m)); br.instanceMatrix.needsUpdate = true; scene.add(br);
